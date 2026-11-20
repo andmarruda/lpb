@@ -1,6 +1,6 @@
 # ADR 14: Scrollytelling Widget
 
-**Status**: Proposed
+**Status**: Accepted
 
 **Date**: 2026-11-20
 
@@ -98,8 +98,9 @@ are the decision.
   stays the same, so the page does not need to be edited or republished. The
   design version is bumped and delivery payloads get the new URL, as for any
   other media.
-- Only image MIME types are accepted for `image`. SVG stays off unless the
-  site enables it in `laravel-page-builder.media.mimes`.
+- Only image media are rendered: renderers skip a step image whose
+  `mime_type` is not `image/*`. SVG stays off unless the site enables it in
+  `laravel-page-builder.media.mimes`.
 
 ### Background colour and transparent images
 
@@ -127,10 +128,13 @@ Each step lists `placements`, one per breakpoint at most:
   schema pattern. No free-form CSS is accepted per step.
 
 Placement lives in `config`, not in `styles`, because it belongs to one step
-and style variants apply to the whole widget instance. Renderers turn it into
-CSS custom properties on the step's image (`--lpb-scrolly-x`,
-`--lpb-scrolly-y`, `--lpb-scrolly-w`), so the same values produce the same
-CSS in every framework.
+and style variants apply to the whole widget instance. Placement depends on
+breakpoints, so it is emitted by `treeCss` in `@andmarruda/lpb-core`, next to
+the node's style variants: one rule per step and breakpoint, scoped to the
+widget's node class, setting custom properties that the image reads
+(`--lpb-scrolly-ax`, `-ay`, `-ox`, `-oy`, `-w`, `-h`, `-fit`). Every
+framework already injects that stylesheet, so the same values produce the
+same CSS everywhere. Unitless lengths are pixels.
 
 ### Other visual details go in `styles`
 
@@ -159,29 +163,38 @@ public function validate(array $config): array { return []; }
 
 It runs after JSON Schema validation, in the same place, and reports errors
 in the same format (JSON pointer and message). `Scrollytelling` uses it to
-check breakpoint keys and to allow one placement per breakpoint at most. Other widgets can use it for checks the schema cannot
-express.
+check breakpoint keys and to allow one placement per breakpoint at most.
+Other widgets can use it for checks the schema cannot express.
 
 ### One engine, shared by every framework
 
-The scroll logic is written once in `@andmarruda/lpb-core` as a
-framework-agnostic `ScrollyController`, and each framework's render component
-only renders markup and binds the controller (ADR 12):
+Like every built-in widget, the markup is written once in
+`@andmarruda/lpb-core` as virtual nodes, and the scroll logic is a shared
+`scrolly` behaviour run by `enhance()` in plain DOM code (ADR 12). Framework
+packages need no widget-specific code:
 
-- **Active step**: one `IntersectionObserver` per widget, observing the text
-  steps. No `scroll` event listeners.
-- **Horizontal progress**: CSS scroll-driven animations
-  (`animation-timeline: view()`) where the browser supports them; otherwise
-  the controller reads the widget's position once per animation frame, only
-  while the widget is on screen.
+- **Mode**: the behaviour sets `data-lpb-mode` (`vertical` or
+  `horizontal`) on the widget; the stylesheet pins and animates only when it
+  is present.
+- **Active step**: in vertical mode, one `IntersectionObserver` watching the
+  text steps cross the middle of the viewport. In horizontal mode, the
+  active step follows progress.
+- **Progress**: the widget's position is read once per animation frame,
+  only while it is on screen, and exposed as `--lpb-scrolly-progress`
+  (0 to 1) for the track and the progress bar.
+- **Horizontal movement**: CSS scroll-driven animations (a named
+  `view-timeline` on the widget) where the browser supports them; otherwise
+  the track's transform follows `--lpb-scrolly-progress`.
 - **Pinning**: CSS `position: sticky`, no JavaScript.
-- The controller exposes the active step and progress, and accepts a
-  `goTo(step)` call that the editor uses.
+- **Control**: dispatching `lpb:scrolly-goto` with `{ step }` on the widget
+  shows that step; the widget dispatches `lpb:scrolly-step` (bubbling) when
+  the active step changes. Editors use these to preview steps.
 
 ### Performance
 
 - The first step's image loads eagerly; the others use `loading="lazy"`, and
-  the controller preloads the next step's image when a step becomes active.
+  the behaviour stops deferring the next step's image when a step becomes
+  active.
 - Media `meta.width` and `meta.height` are rendered as `width` and `height`
   attributes, so images reserve their space and do not shift the layout.
 - Steps are limited to 30. The editor shows the total size of the step images
@@ -192,8 +205,10 @@ only renders markup and binds the controller (ADR 12):
 ### Accessibility and fallbacks
 
 - All steps and their text are in the DOM in reading order. Without
-  JavaScript, or before it loads, the widget shows the steps as a plain list,
-  each with its own image.
+  JavaScript, or before it loads (server-rendered pages), the widget shows the
+  steps as a plain list, each with its own image.
+- At the narrowest default breakpoint (767px and below), the `side` layout
+  puts the text over the image, as `overlay` does.
 - Each image uses the media record's `alt`; an image without `alt` is marked
   decorative (`alt=""`) and the editor warns about it.
 - With `prefers-reduced-motion: reduce`, transitions are turned off and the
@@ -203,7 +218,7 @@ only renders markup and binds the controller (ADR 12):
 ### Editor
 
 Scroll-driven content is hard to edit in place. The property panel shows the
-steps as a list; selecting a step calls `goTo(step)` on the canvas so the
+steps as a list; selecting a step dispatches `lpb:scrolly-goto` on the canvas so the
 editor sees that step with its image, colour and placement, and a scrubber
 previews the whole story. Placement can be edited with fields or by dragging
 the image on the canvas, which writes back to the active breakpoint's
@@ -211,11 +226,22 @@ placement.
 
 ### Conformance
 
-`Scrollytelling::example()` and fixtures for both directions, with and
-without per-breakpoint placement, are added to the renderer conformance
-suite. The fixtures check the static markup and custom properties; a
-browser test in each framework package checks that scrolling activates the
-expected step.
+`Scrollytelling::example()` is part of the renderer conformance suite, which
+checks that every framework renders the same markup. Browser tests (the
+end-to-end suite, for each framework) check pinning, the active step while
+scrolling, image placement per breakpoint, horizontal movement and the
+reduced-motion fallback.
+
+## Implementation status
+
+Implemented: the widget definition, `Schema::color()`, the `validate()`
+hook, the renderer, placement CSS, the `scrolly` behaviour and the styles,
+in every framework package.
+
+Waiting for the editor UI (no editor components exist yet; ADR 12): the
+step list with preview, the scrubber, dragging images on the canvas, the
+colour picker, the image size budget warning, the WebP/AVIF hint and the
+missing-`alt` warning.
 
 ## Alternatives considered
 

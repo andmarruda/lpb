@@ -16,13 +16,19 @@ use Closure;
  *       ->array('buttons', fn (Schema $b) => $b->string('label')->link('url'));
  *
  * Objects reject unknown properties. label() and help() become the title
- * and description annotations shown by the editor. media, link and
- * richText fields carry an "x-lpb-type" annotation so editors pick the
+ * and description annotations shown by the editor. media, link, url, color
+ * and richText fields carry an "x-lpb-type" annotation so editors pick the
  * right control.
  */
 final class Schema
 {
     public const DIALECT = 'https://json-schema.org/draft/2020-12/schema';
+
+    /** A CSS value that cannot escape its declaration (see StyleValidator) */
+    public const COLOR_PATTERN = '^(?!.*/\\*)[^;{}<>\\\\\\n]*$';
+
+    /** A kebab-case design token name */
+    public const TOKEN_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 
     /** @var array<string, array> */
     private array $properties = [];
@@ -156,6 +162,27 @@ final class Schema
     public function url(string $name): self
     {
         return $this->field($name, ['type' => 'string', 'maxLength' => 2048, 'pattern' => SafeUrl::PATTERN, 'x-lpb-type' => 'url']);
+    }
+
+    /**
+     * A colour: a CSS colour string (hex, rgb(), hsl(), a keyword...) of at
+     * most 40 characters, or a design token reference {"$var": "token"}.
+     * Strings follow the style value rule: no ; { } < > \ or comments.
+     */
+    public function color(string $name): self
+    {
+        return $this->field($name, [
+            'anyOf' => [
+                ['type' => 'string', 'minLength' => 1, 'maxLength' => 40, 'pattern' => self::COLOR_PATTERN],
+                [
+                    'type' => 'object',
+                    'properties' => ['$var' => ['type' => 'string', 'pattern' => self::TOKEN_PATTERN]],
+                    'required' => ['$var'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            'x-lpb-type' => 'color',
+        ]);
     }
 
     /**

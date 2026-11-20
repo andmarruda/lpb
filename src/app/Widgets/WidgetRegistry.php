@@ -131,7 +131,8 @@ class WidgetRegistry
      * Errors of a widget instance about to be written.
      *
      * A config older than the definition is upgraded first; the result is
-     * validated against the current schema.
+     * validated against the current schema, then by the definition's
+     * validate() hook.
      *
      * @param string $name
      * @param mixed $config
@@ -157,7 +158,14 @@ class WidgetRegistry
         }
 
         [$config, $version] = $this->upgrade($name, $config, $schemaVersion);
-        return [$config, $version, $this->validator->validate($config, $this->schema($name), $configPath)];
+        $errors = $this->validator->validate($config, $this->schema($name), $configPath);
+        if ($errors === []) {
+            $errors = array_map(fn (array $error) => [
+                'path' => $configPath . ($error['path'] ?? ''),
+                'message' => (string) ($error['message'] ?? 'Invalid value.'),
+            ], $definition->validate($config));
+        }
+        return [$config, $version, $errors];
     }
 
     /**

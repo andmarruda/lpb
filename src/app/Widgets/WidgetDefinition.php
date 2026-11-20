@@ -57,6 +57,18 @@ abstract class WidgetDefinition
     }
 
     /**
+     * Checks the JSON Schema cannot express, e.g. values that depend on the
+     * site's config. Runs only when the config is valid against the schema.
+     *
+     * @param array $config A config valid against schema()
+     * @return array<int, array{path: string, message: string}> Errors; paths are JSON pointers relative to the config ("" for the config itself)
+     */
+    public function validate(array $config): array
+    {
+        return [];
+    }
+
+    /**
      * Upgrade a config stored at version $from by one version, to $from + 1.
      *
      * @param int $from

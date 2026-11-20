@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.1-beta.3] — 2026-11-20
+
+### Added
+- `scrollytelling` library widget (ADR 14): steps whose images replace each
+  other while the page scrolls, vertically or horizontally, with a
+  background colour per widget and per step, and per-breakpoint image
+  placement (anchor, offsets, width, contain or cover) for images without a
+  background. 49 library widgets in total.
+- `Schema::color()`: a CSS colour or a `{"$var": "token"}` reference,
+  checked with the style value rule; `LpbColor` in generated TypeScript.
+- `WidgetDefinition::validate()`: checks the JSON Schema cannot express (such
+  as values that depend on the site's config), run after schema validation
+  and reported with the same JSON pointers.
+
 ## [0.1.0-beta.1] "Kessel Run" — 2026-11-01
 
 First open beta of the Laravel package. The HTTP API and the canonical page

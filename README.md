@@ -120,8 +120,9 @@ php artisan lpb:widgets:schema --output=widgets.json      # definitions and JSON
 php artisan lpb:upgrade-content                           # rewrite stored configs to current versions
 ```
 
-The built-in library (48 widgets: heading, text, image, button, tabs,
-accordion, carousels, price table, countdown, form, nav menu…) is registered
+The built-in library (49 widgets: heading, text, image, button, tabs,
+accordion, carousels, price table, countdown, form, nav menu,
+scrollytelling…) is registered
 by default. Its `html` widget outputs raw HTML and is only registered with
 `LPB_RAW_HTML_WIDGET=true`; enable it only when every editor is trusted.
 Widgets that are no longer registered are left out of delivered payloads;
@@ -129,8 +130,10 @@ after changing which widgets are registered, run `php artisan
 lpb:design:bump` so cached payloads are rebuilt.
 
 Field types: `string`, `integer`, `number`, `boolean`, `enum`, `array`,
-`object`, `media` (`{"$media": id}`, resolved in payloads), `link` and
-`richText` (HTML; renderers sanitise it). Modifiers: `required`, `default`,
+`object`, `strings`, `media` (`{"$media": id}`, resolved in payloads),
+`link`, `url`, `color` (a CSS colour or `{"$var": "token"}`) and `richText`
+(HTML; renderers sanitise it). A definition may also override
+`validate(array $config)` for checks the schema cannot express. Modifiers: `required`, `default`,
 `min`, `max`, `maxLength`, `pattern`, `label`, `help`.
 
 ## Media

@@ -47,6 +47,23 @@ class SchemaTest extends TestCase
     }
 
     /**
+     * Test colour fields accept CSS colours and $var tokens, and refuse values that escape a declaration
+     */
+    public function test_color_field(): void
+    {
+        $schema = Schema::make()->color('bg')->toArray();
+        $validator = new \Andmarruda\Lpb\Validation\ConfigValidator();
+
+        $this->assertSame('color', $schema['properties']['bg']['x-lpb-type']);
+        foreach (['#0f172a', 'rgb(0 0 0 / 50%)', 'transparent', ['$var' => 'color-primary']] as $valid) {
+            $this->assertSame([], $validator->validate(['bg' => $valid], $schema), json_encode($valid));
+        }
+        foreach (['red; position: fixed', 'red}', '<b>', 'a\\b', 'red /* x */', "red\nblue", '', str_repeat('a', 41), ['$var' => 'Bad Token'], ['$var' => 'a', 'x' => 1], 12] as $invalid) {
+            $this->assertNotSame([], $validator->validate(['bg' => $invalid], $schema), json_encode($invalid));
+        }
+    }
+
+    /**
      * Test media, link and rich text fields carry their editor annotation
      */
     public function test_special_fields(): void

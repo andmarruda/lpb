@@ -58,5 +58,6 @@ final class Library
         SearchForm::class,
         AuthorBox::class,
         OffCanvas::class,
+        Scrollytelling::class,
     ];
 }

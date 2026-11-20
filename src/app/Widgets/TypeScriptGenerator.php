@@ -31,6 +31,9 @@ final class TypeScriptGenerator
             '  label?: string;',
             '}',
             '',
+            '/** A CSS colour, or a design token rendered as var(--lpb-<token>) */',
+            'export type LpbColor = string | { $var: string };',
+            '',
         ];
 
         $map = [];
@@ -62,6 +65,9 @@ final class TypeScriptGenerator
         }
         if ($kind === 'link') {
             return 'LpbLink';
+        }
+        if ($kind === 'color') {
+            return 'LpbColor';
         }
         if (isset($schema['enum'])) {
             return implode(' | ', array_map(fn ($value) => json_encode($value), $schema['enum'])) ?: 'never';
