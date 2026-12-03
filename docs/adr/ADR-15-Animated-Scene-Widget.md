@@ -60,17 +60,15 @@ final class Scene extends WidgetDefinition
         return $s
             ->string('label')->maxLength(200)->label('Description')->help('Read by screen readers instead of the animation.')
             ->enum('trigger', ['scroll', 'enter', 'loop'])->default('scroll')->label('Plays')
-            ->string('scroll_length')->pattern(Scrollytelling::LENGTH)->default('150vh')->label('Scroll length')
+            ->string('scroll_length')->pattern(Placement::LENGTH)->default('150vh')->label('Scroll length')
             ->integer('duration')->min(300)->max(30000)->default(4000)->label('Duration (ms)')
-            ->string('height')->pattern(Scrollytelling::LENGTH)->default('100vh')->label('Height')
             ->number('static_at')->min(0)->max(1)->default(1)->label('Still frame')
             ->color('background_color')->label('Background colour')
-            ->media('background')->label('Background image')
             ->array('captions', fn (Schema $c) => $c
                 ->richText('text')->required()->maxLength(2000)
                 ->number('from')->min(0)->max(1)->default(0)
                 ->number('to')->min(0)->max(1)->default(1)
-                ->enum('position', Scrollytelling::ANCHORS)->default('bottom')
+                ->enum('position', Placement::ANCHORS)->default('bottom')
             )->max(10)->label('Captions')
             ->array('layers', fn (Schema $l) => $l
                 ->enum('type', ['image', 'frames', 'lottie', 'model'])->default('image')
@@ -98,6 +96,14 @@ final class Scene extends WidgetDefinition
 
 The exact field list may change while the renderer is built; the rules below
 are the decision.
+
+### Height and background
+
+The scene's height is presentation, so it is set in `styles`, like the
+scrollytelling frame height (ADR 14): `--lpb-scene-height` (default
+`100vh`). Editors may also set `--lpb-scene-caption-bg` and
+`--lpb-scene-caption-color`. A background picture is an `image` layer with
+`fit: cover`; there is no separate background field.
 
 ### Timeline and triggers
 
@@ -231,7 +237,7 @@ expressions must be baked in After Effects before export.
 
 ### Performance
 
-- The first frame of `frames` layers, the posters and the background load
+- The first frame of `frames` layers, and the posters load
   eagerly. Other frames, Lottie JSON and `.glb` files load when the scene
   comes near the viewport (`IntersectionObserver` with a root margin of one
   viewport).
@@ -286,8 +292,7 @@ Implemented in the Laravel package:
   contents.
 
 Placement constants live in `Placement` (`Placement::LENGTH`,
-`Placement::ANCHORS`); `Scrollytelling::LENGTH` and `::ANCHORS` remain as
-aliases.
+`Placement::ANCHORS`).
 
 Implemented in `@andmarruda/lpb-core` 0.0.3:
 

@@ -26,7 +26,10 @@ uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - Image placement fields and checks moved to a shared `Placement` class,
   used by `scrollytelling` and `scene`. The schema and behaviour of
-  `scrollytelling` are unchanged.
+  `scrollytelling` are unchanged. `Scrollytelling::LENGTH` and
+  `Scrollytelling::ANCHORS` are now `Placement::LENGTH` and
+  `Placement::ANCHORS`.
+- Uploads are checked for size before their type is detected.
 
 ## [0.1.1-beta.3] — 2026-11-20
 

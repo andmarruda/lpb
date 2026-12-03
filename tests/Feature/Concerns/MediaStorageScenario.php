@@ -92,6 +92,51 @@ trait MediaStorageScenario
     }
 
     /**
+     * Test Lottie JSON and glTF binary uploads (ADR 15): off by default, Lottie only as JSON, size checked first
+     */
+    public function test_scene_media_types(): void
+    {
+        Storage::fake('public');
+        $lottie = fn () => UploadedFile::fake()->createWithContent('walk.json', json_encode(['v' => '5.12.1', 'fr' => 30, 'ip' => 0, 'op' => 90, 'layers' => []]));
+        $json = '{"asset":{"version":"2.0"}}  ';
+        $glb = fn () => UploadedFile::fake()->createWithContent('person.glb', 'glTF' . pack('V', 2) . pack('V', 20 + strlen($json)) . pack('V', strlen($json)) . 'JSON' . $json);
+
+        foreach (['lottie' => $lottie(), 'glb' => $glb()] as $name => $file) {
+            try {
+                $this->storage()->upload($file);
+                $this->fail("A {$name} file was accepted by default");
+            } catch (InvalidValueException) {
+            }
+        }
+
+        config(['laravel-page-builder.media.mimes' => ['application/json', 'model/gltf-binary']]);
+
+        $media = $this->storage()->upload($lottie());
+        $this->assertSame('application/json', $media['mime_type']);
+        $this->assertStringEndsWith('.json', $media['path']);
+
+        $media = $this->storage()->upload($glb());
+        $this->assertSame('model/gltf-binary', $media['mime_type']);
+        $this->assertStringEndsWith('.glb', $media['path']);
+
+        try {
+            $this->storage()->upload(UploadedFile::fake()->createWithContent('data.json', '{"users": []}'));
+            $this->fail('JSON that is not a Lottie animation was accepted');
+        } catch (InvalidValueException $e) {
+            $this->assertStringContainsString('text/plain', $e->getMessage());
+        }
+
+        // An oversized file is refused for its size, before its contents are read
+        config(['laravel-page-builder.media.max_size' => 0]);
+        try {
+            $this->storage()->upload(UploadedFile::fake()->createWithContent('data.json', '{"users": []}'));
+            $this->fail('An oversized file was accepted');
+        } catch (InvalidValueException $e) {
+            $this->assertStringContainsString('larger than', $e->getMessage());
+        }
+    }
+
+    /**
      * Test the database disk stores contents and serves them from the media route
      */
     public function test_database_disk(): void

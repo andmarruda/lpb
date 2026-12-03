@@ -15,11 +15,6 @@ use Andmarruda\Lpb\Widgets\WidgetDefinition;
  */
 class Scrollytelling extends WidgetDefinition
 {
-    /** A number with an optional unit: px, %, vw, vh or rem */
-    public const LENGTH = Placement::LENGTH;
-
-    public const ANCHORS = Placement::ANCHORS;
-
     public string $name = 'scrollytelling';
 
     public ?string $label = 'Scrollytelling';

@@ -52,7 +52,7 @@ class MediaStorage
     {
         $disk = $this->disk($disk);
         $mime = $this->assertAcceptable($file);
-        $path = $this->newPath($file, $disk);
+        $path = $this->newPath($mime, $disk);
 
         $record = [
             'disk' => $disk,
@@ -96,7 +96,7 @@ class MediaStorage
         $media = $this->media->find($id) ?? throw new RecordNotFoundException("Media '{$id}' not found.");
         $mime = $this->assertAcceptable($file);
         $disk = $media['disk'];
-        $path = $this->newPath($file, $disk);
+        $path = $this->newPath($mime, $disk);
 
         // The stored contents carry their path: if the record update below
         // fails, the old URL stops matching instead of serving the new bytes
@@ -257,23 +257,23 @@ class MediaStorage
      */
     private function assertAcceptable(UploadedFile|File $file): string
     {
+        // Size first: detecting the type may read the whole file (Lottie JSON)
+        $max = (int) config('laravel-page-builder.media.max_size', 10240) * 1024;
+        if ($file->getSize() > $max) {
+            throw new InvalidValueException('The file is larger than ' . intdiv($max, 1024) . ' KB.');
+        }
+
         // Detected from the contents, never from the client's name or type
         $mime = MediaType::detect($file->getRealPath());
         $allowed = array_map('strtolower', (array) config('laravel-page-builder.media.mimes', []));
         if (!in_array($mime, $allowed, true)) {
             throw new InvalidValueException("Files of type '{$mime}' cannot be uploaded.");
         }
-
-        $max = (int) config('laravel-page-builder.media.max_size', 10240) * 1024;
-        if ($file->getSize() > $max) {
-            throw new InvalidValueException('The file is larger than ' . intdiv($max, 1024) . ' KB.');
-        }
         return $mime;
     }
 
-    private function newPath(UploadedFile|File $file, string $disk): string
+    private function newPath(string $mime, string $disk): string
     {
-        $mime = MediaType::detect($file->getRealPath());
         $extension = MediaType::extension($mime) ?? MimeTypes::getDefault()->getExtensions($mime)[0] ?? 'bin';
         $directory = trim((string) config('laravel-page-builder.media.directory', 'lpb'), '/');
         $name = strtolower(Ulid::generate()) . ".{$extension}";

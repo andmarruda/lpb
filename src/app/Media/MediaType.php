@@ -5,7 +5,8 @@ use finfo;
 
 /**
  * Detects a file's MIME type from its contents, never from its name or the
- * type the client sent.
+ * type the client sent. JSON files are read whole: check the file's size
+ * before calling detect().
  *
  * On top of libmagic, recognises the animation formats of the scene widget
  * (ADR 15), which libmagic reports inconsistently across versions:
@@ -21,9 +22,6 @@ final class MediaType
     public const LOTTIE = 'application/json';
 
     public const GLB = 'model/gltf-binary';
-
-    /** Lottie files with embedded images can be large; JSON above this is not parsed */
-    private const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
     public static function detect(string $path): string
     {
@@ -65,11 +63,7 @@ final class MediaType
 
     private static function isLottie(string $path): bool
     {
-        $size = @filesize($path);
-        if ($size === false || $size === 0 || $size > self::MAX_JSON_BYTES) {
-            return false;
-        }
-        $data = json_decode((string) file_get_contents($path), true, 512);
+        $data = json_decode((string) @file_get_contents($path), true, 512);
         if (!is_array($data) || array_is_list($data)) {
             return false;
         }
