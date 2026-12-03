@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1-beta.4] — 2026-12-03
 
 ### Added
 - `scene` library widget (ADR 15). One animated scene per instance; a story
@@ -22,6 +22,7 @@ uses [Semantic Versioning](https://semver.org/).
   Lottie animation. Neither type is allowed by default: add them to
   `media.mimes`.
 - ADR 16 (live build mode) accepted; not implemented yet.
+- Frontend packages: `@andmarruda/lpb-*` 0.0.3 render the `scene` widget.
 
 ### Changed
 - Image placement fields and checks moved to a shared `Placement` class,

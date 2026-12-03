@@ -129,6 +129,17 @@ Widgets that are no longer registered are left out of delivered payloads;
 after changing which widgets are registered, run `php artisan
 lpb:design:bump` so cached payloads are rebuilt.
 
+Two library widgets tell stories while the page scrolls:
+
+- `scrollytelling` (ADR 14): text steps pass a pinned image that changes at
+  each step, vertically or horizontally.
+- `scene` (ADR 15): one animated scene per instance, with layers (images,
+  pose sequences, Lottie animations, glTF models) moved by keyframes. It
+  follows the scroll while pinned, plays once when shown, or loops. A story
+  is several scenes in a row. Lottie and model layers need the optional
+  runtimes of `@andmarruda/lpb-core` and their file types enabled in
+  `media.mimes` (see Media).
+
 Field types: `string`, `integer`, `number`, `boolean`, `enum`, `array`,
 `object`, `strings`, `media` (`{"$media": id}`, resolved in payloads),
 `link`, `url`, `color` (a CSS colour or `{"$var": "token"}`) and `richText`
@@ -176,7 +187,9 @@ Where files go is `LPB_MEDIA_DISK`:
 `laravel-page-builder.media.disks` lists extra disks editors may choose per
 upload. Types are detected from the file contents (`media.mimes`; SVG is not
 allowed by default because it can carry scripts) and limited to
-`media.max_size` KB. Uploads get generated names, so replacing a file
+`media.max_size` KB. Scene animations need two more types, also off by
+default: `application/json` (accepted only when the JSON is a Lottie
+animation) and `model/gltf-binary` (`.glb`). Uploads get generated names, so replacing a file
 changes its URL; replacing or deleting media bumps the design version so
 cached payloads pick up the new URL. Database-stored files are served with
 `nosniff` and a sandboxing Content-Security-Policy; keep them below ~12 MB on
