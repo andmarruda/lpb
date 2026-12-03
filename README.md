@@ -19,7 +19,7 @@ them.
 - **HTTP APIs** for delivery and the editor, plus Blade shell views for the
   Inertia and view flows.
 
-Design decisions are recorded in [docs/adr](docs/adr) (ADR 07–13).
+Design decisions are recorded in [docs/adr](docs/adr) (ADR 07–16).
 
 ## Requirements
 
@@ -120,9 +120,9 @@ php artisan lpb:widgets:schema --output=widgets.json      # definitions and JSON
 php artisan lpb:upgrade-content                           # rewrite stored configs to current versions
 ```
 
-The built-in library (49 widgets: heading, text, image, button, tabs,
+The built-in library (50 widgets: heading, text, image, button, tabs,
 accordion, carousels, price table, countdown, form, nav menu,
-scrollytelling…) is registered
+scrollytelling, animated scene…) is registered
 by default. Its `html` widget outputs raw HTML and is only registered with
 `LPB_RAW_HTML_WIDGET=true`; enable it only when every editor is trusted.
 Widgets that are no longer registered are left out of delivered payloads;

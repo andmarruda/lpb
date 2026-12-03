@@ -87,7 +87,9 @@ return [
     | such as Cloudflare R2), or "database" to keep the files in the database
     | and serve them from the package's media route. 'disks' lists other
     | disks editors may choose per upload. max_size is in KB. SVG is not
-    | allowed by default: it can carry scripts.
+    | allowed by default: it can carry scripts. Add 'application/json'
+    | (Lottie animations only; other JSON is refused) and
+    | 'model/gltf-binary' (.glb models) to use them in scene layers.
     |
     */
     'media' => [

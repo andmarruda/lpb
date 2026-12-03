@@ -4,7 +4,6 @@ namespace Andmarruda\Lpb\Widgets\Library;
 use Andmarruda\Lpb\Validation\JsonPointer;
 use Andmarruda\Lpb\Widgets\Schema;
 use Andmarruda\Lpb\Widgets\WidgetDefinition;
-use Illuminate\Container\Container;
 
 /**
  * A story told while scrolling: a pinned image that changes at each text
@@ -17,9 +16,9 @@ use Illuminate\Container\Container;
 class Scrollytelling extends WidgetDefinition
 {
     /** A number with an optional unit: px, %, vw, vh or rem */
-    public const LENGTH = '^-?\d{1,4}(\.\d{1,2})?(px|%|vw|vh|rem)?$';
+    public const LENGTH = Placement::LENGTH;
 
-    public const ANCHORS = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
+    public const ANCHORS = Placement::ANCHORS;
 
     public string $name = 'scrollytelling';
 
@@ -48,14 +47,7 @@ class Scrollytelling extends WidgetDefinition
                 ->media('image')->required()->label('Image')->help('Transparent WebP or AVIF keeps cut-out images small.')
                 ->richText('text')->maxLength(5000)->label('Text')
                 ->color('background_color')->label('Background colour')
-                ->array('placements', fn (Schema $p) => $p
-                    ->string('breakpoint')->maxLength(40)->label('Breakpoint')->help('Leave empty for all sizes.')
-                    ->enum('anchor', self::ANCHORS)->default('center')->label('Anchor')
-                    ->string('offset_x')->maxLength(12)->pattern(self::LENGTH)->default('0')->label('Offset X')
-                    ->string('offset_y')->maxLength(12)->pattern(self::LENGTH)->default('0')->label('Offset Y')
-                    ->string('width')->maxLength(12)->pattern(self::LENGTH)->default('80%')->label('Width')
-                    ->enum('fit', ['contain', 'cover'])->default('contain')->label('Fit')
-                )->max(4)->label('Image placement')
+                ->array('placements', fn (Schema $p) => Placement::fields($p))->max(Placement::MAX)->label('Image placement')
             )->required()->min(2)->max(30)->label('Steps');
     }
 
@@ -65,28 +57,11 @@ class Scrollytelling extends WidgetDefinition
      */
     public function validate(array $config): array
     {
-        $breakpoints = $this->breakpoints();
+        $breakpoints = Placement::breakpoints($this->breakpoints);
         $errors = [];
-
         foreach ($config['steps'] ?? [] as $index => $step) {
-            $seen = [];
-            foreach ($step['placements'] ?? [] as $at => $placement) {
-                $path = JsonPointer::append('', 'steps', $index, 'placements', $at);
-                $breakpoint = $placement['breakpoint'] ?? null;
-                if ($breakpoint === '') {
-                    $breakpoint = null;
-                }
-                if ($breakpoint !== null && $breakpoints !== null && !in_array($breakpoint, $breakpoints, true)) {
-                    $errors[] = ['path' => JsonPointer::append($path, 'breakpoint'), 'message' => 'Breakpoint must be empty or one of: ' . implode(', ', $breakpoints) . '.'];
-                }
-                $key = $breakpoint ?? '';
-                if (isset($seen[$key])) {
-                    $errors[] = ['path' => $path, 'message' => 'Only one placement is allowed per breakpoint.'];
-                }
-                $seen[$key] = true;
-            }
+            array_push($errors, ...Placement::validate($step['placements'] ?? [], JsonPointer::append('', 'steps', $index, 'placements'), $breakpoints));
         }
-
         return $errors;
     }
 
@@ -117,20 +92,5 @@ class Scrollytelling extends WidgetDefinition
                 ],
             ],
         ];
-    }
-
-    /**
-     * @return string[]|null Null when no config is available (nothing to check against)
-     */
-    private function breakpoints(): ?array
-    {
-        if ($this->breakpoints !== null) {
-            return $this->breakpoints;
-        }
-        $container = Container::getInstance();
-        if (!$container->bound('config')) {
-            return null;
-        }
-        return array_keys((array) $container->make('config')->get('laravel-page-builder.breakpoints', []));
     }
 }

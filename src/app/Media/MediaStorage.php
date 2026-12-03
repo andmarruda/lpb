@@ -12,7 +12,6 @@ use Illuminate\Contracts\Filesystem\Factory as Filesystems;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Http\File;
 use Illuminate\Http\UploadedFile;
-use finfo;
 use Symfony\Component\Mime\MimeTypes;
 use Throwable;
 
@@ -259,7 +258,7 @@ class MediaStorage
     private function assertAcceptable(UploadedFile|File $file): string
     {
         // Detected from the contents, never from the client's name or type
-        $mime = strtolower((string) (new finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath()));
+        $mime = MediaType::detect($file->getRealPath());
         $allowed = array_map('strtolower', (array) config('laravel-page-builder.media.mimes', []));
         if (!in_array($mime, $allowed, true)) {
             throw new InvalidValueException("Files of type '{$mime}' cannot be uploaded.");
@@ -274,8 +273,8 @@ class MediaStorage
 
     private function newPath(UploadedFile|File $file, string $disk): string
     {
-        $mime = strtolower((string) (new finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath()));
-        $extension = MimeTypes::getDefault()->getExtensions($mime)[0] ?? 'bin';
+        $mime = MediaType::detect($file->getRealPath());
+        $extension = MediaType::extension($mime) ?? MimeTypes::getDefault()->getExtensions($mime)[0] ?? 'bin';
         $directory = trim((string) config('laravel-page-builder.media.directory', 'lpb'), '/');
         $name = strtolower(Ulid::generate()) . ".{$extension}";
         return $disk === self::DATABASE ? $name : ($directory === '' ? '' : "{$directory}/") . date('Y/m') . "/{$name}";

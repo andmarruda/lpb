@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `scene` library widget (ADR 15). One animated scene per instance; a story
+  is several scenes in a row.
+  - Layers: images, pose sequences (frames), Lottie animations or glTF
+    models, moved by keyframes from 0 to 1 (position in percent of the
+    scene, scale, rotation, opacity, animation progress, easing).
+  - Triggers: plays with the scroll while pinned, once on enter, or in a
+    loop.
+  - Timed captions, a still frame for reduced motion and no-JavaScript
+    rendering, and posters for Lottie and model layers.
+  - 50 library widgets in total.
+- Lottie JSON (`application/json`) and glTF binary (`model/gltf-binary`)
+  are detected from file contents. JSON is accepted only when it is a
+  Lottie animation. Neither type is allowed by default: add them to
+  `media.mimes`.
+- ADR 16 (live build mode) accepted; not implemented yet.
+
+### Changed
+- Image placement fields and checks moved to a shared `Placement` class,
+  used by `scrollytelling` and `scene`. The schema and behaviour of
+  `scrollytelling` are unchanged.
+
 ## [0.1.1-beta.3] — 2026-11-20
 
 ### Added

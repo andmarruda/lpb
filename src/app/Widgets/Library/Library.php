@@ -59,5 +59,6 @@ final class Library
         AuthorBox::class,
         OffCanvas::class,
         Scrollytelling::class,
+        Scene::class,
     ];
 }
