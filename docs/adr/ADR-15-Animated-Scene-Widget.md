@@ -157,8 +157,8 @@ Its keyframes then animate it.
 |---|---|---|---|
 | `image` | none | the image | `image/*` |
 | `frames` | none | the frames; only the first one eagerly | `image/*` |
-| `lottie` | `lottie-web`, **light build** | ~60 KB gzip + JSON | `application/json` (Lottie) |
-| `model` | `three` + `GLTFLoader` | ~150 KB gzip + `.glb` | `model/gltf-binary` |
+| `lottie` | `lottie-web`, **light build** | ~50 KB gzip + JSON | `application/json` (Lottie) |
+| `model` | `three` + `GLTFLoader` | ~205 KB gzip + `.glb` | `model/gltf-binary` |
 
 **The runtimes load only when used.** `@andmarruda/lpb-core` ships the
 `scene` behaviour with the `image` and `frames` layers built in. Lottie and
@@ -289,13 +289,15 @@ Placement constants live in `Placement` (`Placement::LENGTH`,
 `Placement::ANCHORS`); `Scrollytelling::LENGTH` and `::ANCHORS` remain as
 aliases.
 
-Waiting:
+Implemented in `@andmarruda/lpb-core` 0.0.3:
 
-- in `@andmarruda/lpb-core`: the renderer, the `scene` behaviour, the
-  interpolation function, the styles, and the `scene-lottie` and
-  `scene-model` entry points;
-- in each framework package: conformance;
-- the editor UI.
+- the renderer, the shared interpolation (`sceneLayerState`), the `scene`
+  behaviour and the styles;
+- the `scene-lottie` and `scene-model` entry points, loaded as separate
+  chunks (sizes above measured with Vite);
+- renderer conformance in every framework package, and end-to-end tests.
+
+Waiting: the editor UI.
 
 ## Alternatives considered
 
