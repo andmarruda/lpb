@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1-beta.5] — 2026-12-05
 
 ### Added
 - Live build mode (ADR 16). While a live session is open on a page, every
@@ -24,7 +24,7 @@ uses [Semantic Versioning](https://semver.org/).
     and the same MongoDB collections (`php artisan lpb:install-mongo`).
   - `PageTreeSaved` event, dispatched after every successful tree save on
     both drivers, restores included.
-- Frontend packages: `<LpbLive>` follows a session or replays a finished
+- Frontend packages: `@andmarruda/lpb-*` 0.0.4 add `<LpbLive>`, which follows a session or replays a finished
   page.
 
 ### Fixed
