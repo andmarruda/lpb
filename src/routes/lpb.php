@@ -6,6 +6,7 @@ use Andmarruda\Lpb\Http\Controllers\Editor\MenuController;
 use Andmarruda\Lpb\Http\Controllers\Editor\PageController;
 use Andmarruda\Lpb\Http\Controllers\Editor\TemplateController;
 use Andmarruda\Lpb\Http\Controllers\Editor\WidgetController;
+use Andmarruda\Lpb\Http\Controllers\LiveController;
 use Andmarruda\Lpb\Http\Controllers\MediaFileController;
 use Andmarruda\Lpb\Http\Controllers\PageViewController;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +22,8 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::get('pages/{slug}', [DeliveryController::class, 'page'])->name('pages.show');
         Route::get('menus/{location}', [DeliveryController::class, 'menu'])->name('menus.show');
         Route::get('preview/{token}', [DeliveryController::class, 'preview'])->middleware('signed')->name('preview');
+        // Signed too: the controller checks the signature ignoring the ?after= cursor
+        Route::get('live/{token}', [LiveController::class, 'show'])->name('live');
         Route::get('media/{media}/{file}', MediaFileController::class)->where('file', '[a-z0-9]+\\.[a-z0-9]+')->name('media.file');
     });
 
@@ -42,6 +45,9 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::post('pages/{page}/rollback/{revision}', [PageController::class, 'rollback'])->name('pages.rollback');
         Route::post('pages/{page}/restore/{revision}', [PageController::class, 'restore'])->name('pages.restore');
         Route::post('pages/{page}/preview-token', [PageController::class, 'previewToken'])->name('pages.preview-token');
+        Route::post('pages/{page}/live', [LiveController::class, 'start'])->name('pages.live.start');
+        Route::delete('pages/{page}/live', [LiveController::class, 'end'])->name('pages.live.end');
+        Route::post('pages/{page}/live/say', [LiveController::class, 'say'])->name('pages.live.say');
 
         Route::get('templates', [TemplateController::class, 'index'])->name('templates.index');
         Route::post('templates', [TemplateController::class, 'store'])->name('templates.store');

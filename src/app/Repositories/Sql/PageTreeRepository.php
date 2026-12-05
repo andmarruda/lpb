@@ -3,6 +3,7 @@
 namespace Andmarruda\Lpb\Repositories\Sql;
 
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
+use Andmarruda\Lpb\Events\PageTreeSaved;
 use Andmarruda\Lpb\Exceptions\RecordNotFoundException;
 use Andmarruda\Lpb\Exceptions\TreeValidationException;
 use Andmarruda\Lpb\Exceptions\TreeVersionConflictException;
@@ -103,6 +104,8 @@ class PageTreeRepository implements PageTreeRepositoryInterface
 
             $this->pages->newQuery()->whereKey($pageId)->update(['tree_version' => $expectedVersion + 1, 'updated_at' => $now]);
         });
+
+        PageTreeSaved::dispatch($pageId, $expectedVersion + 1);
 
         return $this->getWorkingTree($pageId);
     }

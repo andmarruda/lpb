@@ -3,6 +3,7 @@
 namespace Andmarruda\Lpb\Repositories\Mongo;
 
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
+use Andmarruda\Lpb\Events\PageTreeSaved;
 use Andmarruda\Lpb\Exceptions\RecordNotFoundException;
 use Andmarruda\Lpb\Exceptions\TreeValidationException;
 use Andmarruda\Lpb\Exceptions\TreeVersionConflictException;
@@ -59,6 +60,8 @@ class PageTreeRepository implements PageTreeRepositoryInterface
             $page = $this->pages->newQuery()->find($pageId) ?? throw new RecordNotFoundException("Page '{$pageId}' not found.");
             throw new TreeVersionConflictException((int) $page->tree_version, $expectedVersion);
         }
+
+        PageTreeSaved::dispatch($pageId, $expectedVersion + 1);
 
         return $this->getWorkingTree($pageId);
     }

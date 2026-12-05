@@ -246,3 +246,37 @@ the build looks exactly like the final page (ADR 12).
   broadcasting driver remove the held workers when needed.
 - Each operation keeps its real time (`at`), so a replay can also run in
   "real timing" mode.
+
+## Implementation notes (0.1.1-beta.5)
+
+Implemented as decided, with these refinements found while building it:
+
+- **Positions are `after`, not `index`.** Each `insert` and `move` names the
+  node's previous sibling in the new tree (`null` for the first). Applying
+  the operations in order, each node placed right after its sibling, always
+  gives the new tree; indexes shift as siblings are inserted and removed in
+  the same save. Only nodes outside the longest run of siblings whose order
+  did not change are moved. Removals come last, so a node rescued from a
+  removed block is moved out before the block goes.
+- **`update` carries the node's full content** (`config` and `styles`, or
+  `type` and `styles` for a block), not only the changed keys. Configs are
+  small, and the player retypes only what differs.
+- **Narration without changes** is a `narrate` operation. Agents can also
+  narrate without saving with `POST editor/pages/{page}/live/say`.
+- **Ending a session** sets `ended_at`; viewers get `"ended": true` (JSON)
+  or `event: end` (SSE) once they have every operation. There is no `end`
+  operation.
+- **Ordering**: recordings of a page are serialized with a cache lock (when
+  the cache store supports locks). Each recording diffs the session's
+  `last_tree` against the current working tree, so concurrent saves and
+  restores keep their order and none is lost. `PageTreeSaved` is dispatched
+  by both drivers after every successful save, including restores.
+- **Storage**: `lpb_live_sessions` keeps `starting_tree`, `last_tree` and
+  `last_seq` (no `started_at`: `created_at` is used). Pruning deletes
+  sessions not updated for `live.retention_days`, with their operations.
+- **Signature**: the viewer route checks its signature while ignoring the
+  `after` cursor, so polling URLs stay valid.
+- **Heartbeat** is an `event: ping`, not a comment line, so the player can
+  tell a quiet stream from one a proxy buffers.
+- **`LiveBroadcaster`** is not added yet; it will come with the optional
+  broadcasting driver.

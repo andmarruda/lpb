@@ -25,6 +25,8 @@ class MigrationsTest extends TestCase
         'lpb_media',
         'lpb_media_files',
         'lpb_revisions',
+        'lpb_live_sessions',
+        'lpb_live_ops',
     ];
 
     /**

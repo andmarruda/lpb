@@ -69,6 +69,40 @@ paths:
         '403': { description: Invalid or expired signature }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /live/{token}:
+    get:
+      tags: [delivery]
+      summary: A live build session (ADR 16); signed, expiring URL from the editor
+      description: |
+        With `Accept: text/event-stream`, a Server-Sent Events stream: `retry: 1000`, then
+        `event: start` with `{session_id, page_id, tree}` (only from the beginning), each operation
+        as `event: op` with `id: {seq}`, `event: ping` every 10 seconds and `event: end` when the
+        session has ended. The stream closes after `live.stream_seconds`; reconnect with
+        `Last-Event-ID`. Otherwise JSON for polling.
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+        - { name: after, in: query, required: false, schema: { type: integer, minimum: 0 }, description: Sequence number already seen (not part of the signature) }
+      responses:
+        '200':
+          description: Session read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id: { type: string }
+                  page_id: { type: string }
+                  tree: { description: Starting payload when after is 0, else null, nullable: true, allOf: [{ $ref: '#/components/schemas/Payload' }] }
+                  ops: { type: array, items: { $ref: '#/components/schemas/LiveOp' } }
+                  next: { type: integer, description: Pass as after on the next request }
+                  ended: { type: boolean }
+            text/event-stream:
+              schema: { type: string }
+        '403': { description: Invalid or expired signature }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /media/{media}/{file}:
     get:
       tags: [delivery]
@@ -175,6 +209,7 @@ paths:
                   properties:
                     blocks: { type: array, items: { $ref: '#/components/schemas/Block' } }
                 expected_version: { type: integer, minimum: 0 }
+                narration: { type: string, maxLength: 280, description: Shown with this change in an open live session (ADR 16) }
       responses:
         '200': { $ref: '#/components/responses/WorkingTree' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -268,6 +303,29 @@ paths:
           content:
             application/json:
               schema: { type: object, properties: { url: { type: string }, expires_at: { type: string, format: date-time } } }
+  /editor/pages/{page}/live:
+    parameters: [{ $ref: '#/components/parameters/Page' }]
+    post:
+      tags: [editor]
+      summary: Start a live build session (ends the open one); saves are recorded until it ends
+      responses:
+        '201':
+          description: Session and viewer URL
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, url: { type: string }, expires_at: { type: string, format: date-time } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [editor]
+      summary: End the open live session
+      responses: { '204': { description: Ended }, '404': { $ref: '#/components/responses/NotFound' } }
+  /editor/pages/{page}/live/say:
+    parameters: [{ $ref: '#/components/parameters/Page' }]
+    post:
+      tags: [editor]
+      summary: Narration without a save, shown in the open live session
+      requestBody: { content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 280 } } } } } }
+      responses: { '204': { description: Recorded }, '404': { $ref: '#/components/responses/NotFound' }, '422': { $ref: '#/components/responses/Invalid' } }
   /editor/templates:
     get: { tags: [editor], summary: Templates, responses: { '200': { description: '{data: Template[]}' } } }
     post:
@@ -440,6 +498,24 @@ components:
         title: { type: string }
         seo: { oneOf: [{ $ref: '#/components/schemas/Seo' }, { type: 'null' }] }
         metatags: { type: array, items: { $ref: '#/components/schemas/Metatag' } }
+    LiveOp:
+      type: object
+      description: |
+        One change of a live session (ADR 16). insert and move place the node after its
+        previous sibling `after` (null for the first) under `parent` (null for root blocks).
+        Apply in order; removals come last.
+      required: [seq, op]
+      properties:
+        seq: { type: integer, minimum: 1 }
+        op: { type: string, enum: [insert, update, move, remove, page, narrate] }
+        kind: { type: string, enum: [block, widget] }
+        id: { type: string }
+        parent: { type: string, nullable: true }
+        after: { type: string, nullable: true }
+        node: { type: object, description: 'insert: the node without children (widget content as delivered). update: type and styles, or widget, schema_version, config and styles' }
+        title: { type: string, description: 'page: the new title' }
+        narration: { type: string }
+        at: { type: string, format: date-time }
     Payload:
       type: object
       description: Canonical page tree (format_version 1); media references resolved to {id, url, mime_type, meta} or null

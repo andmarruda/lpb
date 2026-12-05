@@ -14,6 +14,8 @@
             <file>tests/Unit/BaseRepositoryTest.php</file>
             <directory>tests/Unit/ValueObjects</directory>
             <directory>tests/Unit/Casts</directory>
+            <directory>tests/Unit/Live</directory>
+            <directory>tests/Unit/Media</directory>
             <directory>tests/Unit/Tree</directory>
             <directory>tests/Unit/Validation</directory>
             <directory>tests/Unit/Webhooks</directory>

@@ -6,6 +6,7 @@ use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PublishingServiceInterface;
 use Andmarruda\Lpb\Contracts\TemplateRepositoryInterface;
 use Andmarruda\Lpb\Http\Controllers\Controller;
+use Andmarruda\Lpb\Live\LiveSessions;
 use Andmarruda\Lpb\ValueObjects\SEO;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\JsonResponse;
@@ -101,16 +102,24 @@ class PageController extends Controller
 
     /**
      * Replace the working tree; 409 with current_version on a conflict.
+     * Optional narration is shown with the change in an open live session.
      */
-    public function saveTree(Request $request, string $page): JsonResponse
+    public function saveTree(Request $request, LiveSessions $live, string $page): JsonResponse
     {
         $this->authorizeEdit();
         $data = $request->validate([
             'tree' => ['required', 'array'],
             'expected_version' => ['required', 'integer', 'min:0'],
+            'narration' => ['nullable', 'string', 'max:280'],
         ]);
 
-        return new JsonResponse($this->trees->saveTree($page, $data['tree'], (int) $data['expected_version']));
+        // Shown with this save in an open live session (ADR 16)
+        $live->narrate($page, $data['narration'] ?? null);
+        try {
+            return new JsonResponse($this->trees->saveTree($page, $data['tree'], (int) $data['expected_version']));
+        } finally {
+            $live->narrate($page, null);
+        }
     }
 
     public function publish(Request $request, string $page): JsonResponse

@@ -16,6 +16,8 @@ them.
 - **Revision-keyed cache**: published payloads never need invalidation;
   publishing only moves a pointer.
 - **Signed webhooks** for external frontends.
+- **Live build mode**: viewers watch a page being built (by an editor or an
+  AI agent) in real time, or replay the recording.
 - **HTTP APIs** for delivery and the editor, plus Blade shell views for the
   Inertia and view flows.
 
@@ -286,12 +288,34 @@ The default shell is `lpb::shell` (`php artisan vendor:publish --tag=lpb-views`)
 Under `/lpb/api` (see [docs/openapi.yaml](docs/openapi.yaml)):
 
 - Delivery: `GET pages/{slug}` (with ETag), `GET menus/{location}`,
-  `GET preview/{token}` (signed, expiring URL).
+  `GET preview/{token}` (signed, expiring URL), `GET live/{token}` (live
+  sessions, SSE or JSON).
 - Editor: widgets, pages (tree, publish, unpublish, archive, unarchive,
-  revisions, rollback, restore, preview token), templates, menus and media.
+  revisions, rollback, restore, preview token, live sessions), templates,
+  menus and media.
   Validation errors carry JSON pointers into the tree
   (`/blocks/0/widgets/1/config/title`); conflicts return 409 with
   `current_version`.
+
+### Live build mode
+
+Show a page being built in real time (for example by an AI agent), or
+replay the recording later as an advertisement (ADR 16):
+
+```http
+POST   /lpb/api/editor/pages/{page}/live       → 201 {id, url, expires_at}
+PUT    /lpb/api/editor/pages/{page}/tree       {tree, expected_version, narration?}
+POST   /lpb/api/editor/pages/{page}/live/say   {text}
+DELETE /lpb/api/editor/pages/{page}/live
+```
+
+While a session is open, every save of the page's tree is recorded as
+operations (insert, update, move, remove). Viewers open the signed `url`
+with `<LpbLive>` from the frontend packages: it streams with Server-Sent
+Events and falls back to polling (`?after={seq}`). Settings live under
+`live` in the config (`ttl`, `max_minutes`, `retention_days`,
+`stream_seconds`, `poll_ms`). Schedule `php artisan lpb:live:prune` to
+delete old recordings.
 
 ### Webhooks
 

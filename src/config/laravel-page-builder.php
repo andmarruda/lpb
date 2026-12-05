@@ -181,6 +181,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Live mode (ADR 16)
+    |--------------------------------------------------------------------------
+    |
+    | ttl: lifetime in seconds of the signed viewer URLs.
+    | max_minutes: a session with no saves for this long ends by itself.
+    | retention_days: lpb:live:prune deletes sessions older than this.
+    | stream_seconds: length of one SSE response; the browser reconnects.
+    | poll_ms: how often an open stream checks for new operations.
+    |
+    */
+    'live' => [
+        'ttl' => (int) env('LPB_LIVE_TTL', 86400),
+        'max_minutes' => (int) env('LPB_LIVE_MAX_MINUTES', 120),
+        'retention_days' => (int) env('LPB_LIVE_RETENTION_DAYS', 30),
+        'stream_seconds' => (int) env('LPB_LIVE_STREAM_SECONDS', 25),
+        'poll_ms' => (int) env('LPB_LIVE_POLL_MS', 500),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Inertia
     |--------------------------------------------------------------------------
     |

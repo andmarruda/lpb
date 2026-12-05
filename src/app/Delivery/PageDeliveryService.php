@@ -60,7 +60,15 @@ class PageDeliveryService
     public function preview(string $pageId): ?array
     {
         $tree = $this->trees->getWorkingTree($pageId);
-        return $tree === null ? null : $this->present($tree, null, null);
+        return $tree === null ? null : $this->draft($tree);
+    }
+
+    /**
+     * A tree that is not a revision as a payload, e.g. a live session's (ADR 16).
+     */
+    public function draft(array $tree): array
+    {
+        return $this->present($tree, null, null);
     }
 
     /**

@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Live build mode (ADR 16). While a live session is open on a page, every
+  save of its tree is recorded as operations (insert, update, move, remove,
+  page title, narration), for viewers to follow live or replay later.
+  - Editor API: `POST` and `DELETE editor/pages/{page}/live`, and
+    `POST editor/pages/{page}/live/say` for narration without a save.
+    `PUT editor/pages/{page}/tree` accepts an optional `narration`
+    (at most 280 characters).
+  - Viewer API: `GET live/{token}`, a signed, expiring URL. It answers as
+    Server-Sent Events (`Accept: text/event-stream`), or as JSON for
+    polling with `?after={seq}`.
+  - Config `live`: `ttl`, `max_minutes`, `retention_days`,
+    `stream_seconds`, `poll_ms`.
+  - `php artisan lpb:live:prune` deletes old sessions.
+  - New tables `lpb_live_sessions` and `lpb_live_ops` (additive migration),
+    and the same MongoDB collections (`php artisan lpb:install-mongo`).
+  - `PageTreeSaved` event, dispatched after every successful tree save on
+    both drivers, restores included.
+- Frontend packages: `<LpbLive>` follows a session or replays a finished
+  page.
+
+### Fixed
+- The `tests/Unit/Media` and `tests/Unit/Live` directories were not part of
+  the Unit suite.
+
 ## [0.1.1-beta.4] — 2026-12-03
 
 ### Added
@@ -21,7 +48,7 @@ uses [Semantic Versioning](https://semver.org/).
   are detected from file contents. JSON is accepted only when it is a
   Lottie animation. Neither type is allowed by default: add them to
   `media.mimes`.
-- ADR 16 (live build mode) accepted; not implemented yet.
+- ADR 16 (live build mode) accepted.
 - Frontend packages: `@andmarruda/lpb-*` 0.0.3 render the `scene` widget.
 
 ### Changed

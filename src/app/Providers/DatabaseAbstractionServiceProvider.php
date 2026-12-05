@@ -4,6 +4,7 @@ namespace Andmarruda\Lpb\Providers;
 use Illuminate\Support\ServiceProvider;
 use Andmarruda\Lpb\Console\DesignBumpCommand;
 use Andmarruda\Lpb\Console\InstallMongoCommand;
+use Andmarruda\Lpb\Console\LivePruneCommand;
 use Andmarruda\Lpb\Console\MakeWidgetCommand;
 use Andmarruda\Lpb\Console\TypesCommand;
 use Andmarruda\Lpb\Console\UpgradeContentCommand;
@@ -17,7 +18,10 @@ use Andmarruda\Lpb\Publishing\PublishingService;
 use Andmarruda\Lpb\Contracts\BlockRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MenuRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaRepositoryInterface;
+use Andmarruda\Lpb\Contracts\LiveRepositoryInterface;
 use Andmarruda\Lpb\Contracts\RevisionRepositoryInterface;
+use Andmarruda\Lpb\Events\PageTreeSaved;
+use Andmarruda\Lpb\Live\LiveSessions;
 use Andmarruda\Lpb\Contracts\SettingsRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaContentsRepositoryInterface;
 use Andmarruda\Lpb\Delivery\BumpDesignVersion;
@@ -50,6 +54,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         MediaContentsRepositoryInterface::class => [Sql\MediaContentsRepository::class, Mongo\MediaContentsRepository::class],
         RevisionRepositoryInterface::class    => [Sql\RevisionRepository::class, Mongo\RevisionRepository::class],
         SettingsRepositoryInterface::class    => [Sql\SettingsRepository::class, Mongo\SettingsRepository::class],
+        LiveRepositoryInterface::class        => [Sql\LiveRepository::class, Mongo\LiveRepository::class],
     ];
 
     public function register(): void
@@ -68,6 +73,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         $this->app->singleton(WidgetRegistry::class);
         $this->app->bind(PublishingServiceInterface::class, PublishingService::class);
         $this->app->singleton(Lpb::class);
+        $this->app->singleton(LiveSessions::class);
     }
 
     public function boot(): void
@@ -81,6 +87,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         }
         Event::listen(TemplateChanged::class, BumpDesignVersion::class);
         Event::listen(MediaChanged::class, BumpDesignVersion::class);
+        Event::listen(PageTreeSaved::class, [LiveSessions::class, 'treeSaved']);
 
         // Shell views: <x-lpb::head :page="$lpb" />, @lpbPayload and lpb::shell
         $views = __DIR__ . '/../../resources/views';
@@ -119,6 +126,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
             $this->commands([
                 DesignBumpCommand::class,
                 InstallMongoCommand::class,
+                LivePruneCommand::class,
                 MakeWidgetCommand::class,
                 TypesCommand::class,
                 UpgradeContentCommand::class,

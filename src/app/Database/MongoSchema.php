@@ -2,6 +2,8 @@
 namespace Andmarruda\Lpb\Database;
 
 use Andmarruda\Lpb\Models\Mongo\GlobalSetting;
+use Andmarruda\Lpb\Models\Mongo\LiveOp;
+use Andmarruda\Lpb\Models\Mongo\LiveSession;
 use Andmarruda\Lpb\Models\Mongo\Media;
 use Andmarruda\Lpb\Models\Mongo\MediaFile;
 use Andmarruda\Lpb\Models\Mongo\Menu;
@@ -152,6 +154,29 @@ final class MongoSchema
                 ]),
                 'indexes' => [
                     ['key' => ['revisionable_type' => 1, 'revisionable_id' => 1, 'created_at' => -1], 'name' => 'idx_revisions_revisionable'],
+                ],
+            ],
+            (new LiveSession())->getTable() => [
+                'validator' => self::schema(['page_id', 'starting_tree', 'last_tree', 'last_seq'], [
+                    'page_id' => $string,
+                    'started_by' => $nullableString,
+                    'starting_tree' => ['bsonType' => 'object'],
+                    'last_tree' => ['bsonType' => 'object'],
+                    'last_seq' => $order,
+                ]),
+                'indexes' => [
+                    ['key' => ['page_id' => 1, 'ended_at' => 1], 'name' => 'idx_live_sessions_page'],
+                    ['key' => ['updated_at' => 1], 'name' => 'idx_live_sessions_updated'],
+                ],
+            ],
+            (new LiveOp())->getTable() => [
+                'validator' => self::schema(['session_id', 'seq', 'op'], [
+                    'session_id' => $string,
+                    'seq' => ['bsonType' => ['int', 'long'], 'minimum' => 1],
+                    'op' => ['bsonType' => 'object'],
+                ]),
+                'indexes' => [
+                    ['key' => ['session_id' => 1, 'seq' => 1], 'name' => 'uq_live_ops_seq', 'unique' => true],
                 ],
             ],
             (new GlobalSetting())->getTable() => [

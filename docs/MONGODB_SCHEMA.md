@@ -37,6 +37,8 @@ protect against documents written around them.
 | `lpb_media` | Records of files already stored on a disk | `disk, path` | `mime_type`, `collection, filename`, `filename` |
 | `lpb_revisions` | Published page snapshots (pruned to the newest `revisions.keep`) | | `revisionable_type, revisionable_id, created_at desc` |
 | `lpb_global_settings` | Key/value settings | `key` | |
+| `lpb_live_sessions` | Live build sessions (ADR 16), with their starting and last trees | | `page_id, ended_at`; `updated_at` |
+| `lpb_live_ops` | Operations of live sessions | `session_id, seq` | |
 
 The exact validators and index definitions live in
 `Andmarruda\Lpb\Database\MongoSchema`.
@@ -54,6 +56,8 @@ always be present.
 | `lpb_media` | `disk`, `path`, `filename`, `mime_type`, `size` | `size` is a non-negative integer; `meta` is a document, an empty array or null |
 | `lpb_revisions` | `revisionable_type`, `revisionable_id`, `payload`, `status` | `status` is a publish state; `tree_version` is a non-negative integer |
 | `lpb_global_settings` | `key` | |
+| `lpb_live_sessions` | `page_id`, `starting_tree`, `last_tree`, `last_seq` | trees are documents; `last_seq` is a non-negative integer |
+| `lpb_live_ops` | `session_id`, `seq`, `op` | `seq` is a positive integer; `op` is a document |
 
 ## Embedding and referencing
 
