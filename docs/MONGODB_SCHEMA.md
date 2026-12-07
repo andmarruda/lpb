@@ -35,6 +35,7 @@ protect against documents written around them.
 | `lpb_templates` | Layout templates | `slug` | `status`, `is_default` |
 | `lpb_menus` | Menus with embedded items | `slug` | `location, _id`, `items._id` |
 | `lpb_media` | Records of files already stored on a disk | `disk, path` | `mime_type`, `collection, filename`, `filename` |
+| `lpb_media_parts` | Named derived files of a media record, such as scene SVG layers (ADR 18) | `media_id, name` | |
 | `lpb_revisions` | Published page snapshots (pruned to the newest `revisions.keep`) | | `revisionable_type, revisionable_id, created_at desc` |
 | `lpb_global_settings` | Key/value settings | `key` | |
 | `lpb_live_sessions` | Live build sessions (ADR 16), with their starting and last trees | | `page_id, ended_at`; `updated_at` |
@@ -54,6 +55,7 @@ always be present.
 | `lpb_templates` | `name`, `slug`, `view_path`, `is_default`, `status` | `status` is `active` or `inactive`; `is_default` is a boolean |
 | `lpb_menus` | `name`, `slug`, `location` | `items` need an id, `label`, `url`, `target` (`_self`, `_blank`, `_parent`, `_top`) and a non-negative `order` |
 | `lpb_media` | `disk`, `path`, `filename`, `mime_type`, `size` | `size` is a non-negative integer; `meta` is a document, an empty array or null |
+| `lpb_media_parts` | `media_id`, `name`, `path`, `mime_type`, `size` | `name` is `[a-z0-9-]`, at most 40 characters; `contents` (database disk) is a string or null |
 | `lpb_revisions` | `revisionable_type`, `revisionable_id`, `payload`, `status` | `status` is a publish state; `tree_version` is a non-negative integer |
 | `lpb_global_settings` | `key` | |
 | `lpb_live_sessions` | `page_id`, `starting_tree`, `last_tree`, `last_seq` | trees are documents; `last_seq` is a non-negative integer |

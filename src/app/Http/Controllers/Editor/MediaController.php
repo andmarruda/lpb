@@ -35,18 +35,62 @@ class MediaController extends Controller
     }
 
     /**
+     * Import a layered SVG as a scene (ADR 18): multipart "file", optional
+     * "alt" and "collection". Responds with the media record and the
+     * suggested scene config, one layer per part.
+     */
+    public function sceneSvg(Request $request): JsonResponse
+    {
+        $this->authorizeEdit();
+        if (!config('laravel-page-builder.media.scene_svg.enabled', true)) {
+            return $this->notFound('Scene SVG import is disabled.');
+        }
+        $data = $request->validate($this->sceneSvgRules() + [
+            'collection' => ['nullable', 'string', 'max:255'],
+            'alt' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $import = $this->storage->importSceneSvg($request->file('file'), ['collection' => $data['collection'] ?? null, 'meta' => array_filter(['alt' => $data['alt'] ?? null])]);
+        return new JsonResponse($this->sceneResponse($import), 201);
+    }
+
+    /**
      * Replace the file of a media record; pages that use it show the new file.
+     * A scene SVG is imported again and answers like the import.
      */
     public function replace(Request $request, string $media): JsonResponse
     {
         $this->authorizeEdit();
-        if (!$this->media->find($media)) {
+        $found = $this->media->find($media);
+        if (!$found) {
             return $this->notFound('Media not found.');
+        }
+        if (config('laravel-page-builder.media.scene_svg.enabled', true) && $this->storage->isSceneSvg($found)) {
+            $request->validate($this->sceneSvgRules());
+            return new JsonResponse($this->sceneResponse($this->storage->replaceSceneSvg($media, $request->file('file'))));
         }
         $request->validate($this->fileRules());
 
         $updated = $this->storage->replace($media, $request->file('file'));
         return new JsonResponse($updated + ['url' => $this->storage->url($updated)]);
+    }
+
+    private function sceneSvgRules(): array
+    {
+        // Any type: the import parses and sanitizes the file itself
+        return ['file' => ['required', 'file', 'max:' . max(1, intdiv((int) config('laravel-page-builder.media.scene_svg.max_bytes', 2 * 1024 * 1024), 1024))]];
+    }
+
+    /**
+     * @param array{media: array, scene: array} $import
+     */
+    private function sceneResponse(array $import): array
+    {
+        $media = $import['media'];
+        return [
+            'media' => $media + ['url' => $this->storage->url($media), 'parts' => $this->storage->parts($media)],
+            'scene' => $import['scene'],
+        ];
     }
 
     private function fileRules(): array

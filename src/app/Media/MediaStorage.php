@@ -2,6 +2,7 @@
 namespace Andmarruda\Lpb\Media;
 
 use Andmarruda\Lpb\Contracts\MediaContentsRepositoryInterface;
+use Andmarruda\Lpb\Contracts\MediaPartRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaRepositoryInterface;
 use Andmarruda\Lpb\Events\MediaChanged;
 use Andmarruda\Lpb\Exceptions\InvalidValueException;
@@ -25,6 +26,9 @@ use Throwable;
  *
  * Replacing a file keeps the media id, so pages that reference it show the
  * new file; the stored path changes, so URLs (and caches) change too.
+ *
+ * A record may have named parts (ADR 18), derived files stored next to it
+ * and replaced and deleted with it: the layers of an imported scene SVG.
  */
 class MediaStorage
 {
@@ -36,6 +40,7 @@ class MediaStorage
         private Filesystems $files,
         private UrlGenerator $urls,
         private Dispatcher $events,
+        private MediaPartRepositoryInterface $parts,
     ) {
     }
 
@@ -118,8 +123,161 @@ class MediaStorage
         if ($disk !== self::DATABASE) {
             $this->files->disk($disk)->delete($media['path']);
         }
+        // Parts derive from the old file
+        $this->deleteParts($media);
         $this->events->dispatch(new MediaChanged((string) $media['id']));
         return $updated;
+    }
+
+    /**
+     * Import a layered SVG (ADR 18): the sanitized drawing becomes one media
+     * record and each layer one of its parts.
+     *
+     * @param UploadedFile|File $file
+     * @param array $attributes Optional collection and meta (alt, title, ...)
+     * @param string|null $disk A disk of media.disks; defaults to media.disk
+     * @return array{media: array, scene: array} The record and the suggested scene config
+     * @throws InvalidValueException When the SVG is too large, unsafe or cannot be split
+     */
+    public function importSceneSvg(UploadedFile|File $file, array $attributes = [], ?string $disk = null): array
+    {
+        $disk = $this->disk($disk);
+        $import = SceneSvg::import($this->sceneSvgContents($file));
+        $path = $this->newPath('image/svg+xml', $disk);
+        $parts = $this->partRows($import, $path, $disk);
+
+        $record = [
+            'disk' => $disk,
+            'path' => $path,
+            'filename' => $this->clientName($file),
+            'mime_type' => 'image/svg+xml',
+            'size' => strlen($import['svg']),
+            'meta' => array_merge(self::size($import), array_intersect_key((array) ($attributes['meta'] ?? []), array_flip(['alt', 'title', 'caption']))),
+            'collection' => $attributes['collection'] ?? null,
+        ];
+
+        if ($disk === self::DATABASE) {
+            $media = $this->media->create($record);
+            try {
+                $this->contents->put($media['id'], $path, $import['svg']);
+                $this->parts->replace($media['id'], $parts);
+            } catch (Throwable $e) {
+                $this->parts->delete($media['id']);
+                $this->media->delete($media['id']);
+                throw $e;
+            }
+        } else {
+            $paths = [$path, ...array_column($parts, 'path')];
+            try {
+                $this->writeSceneFiles($disk, $path, $import['svg'], $parts);
+                $media = $this->media->create($record);
+                try {
+                    $this->parts->replace($media['id'], $parts);
+                } catch (Throwable $e) {
+                    $this->media->delete($media['id']);
+                    throw $e;
+                }
+            } catch (Throwable $e) {
+                $this->files->disk($disk)->delete($paths);
+                throw $e;
+            }
+        }
+
+        return ['media' => $media, 'scene' => SceneSvg::scene($import, $media['id'])];
+    }
+
+    /**
+     * Re-import the drawing of a scene SVG record, keeping its id and meta.
+     * Parts keep their names (the group ids), so layers that use them show
+     * the new artwork; their files and URLs change.
+     *
+     * @return array{media: array, scene: array}
+     */
+    public function replaceSceneSvg(string|int $id, UploadedFile|File $file): array
+    {
+        $media = $this->media->find($id) ?? throw new RecordNotFoundException("Media '{$id}' not found.");
+        $import = SceneSvg::import($this->sceneSvgContents($file));
+        $disk = $media['disk'];
+        $path = $this->newPath('image/svg+xml', $disk);
+        $parts = $this->partRows($import, $path, $disk);
+        $old = $this->parts->all($media['id']);
+
+        if ($disk === self::DATABASE) {
+            $this->contents->put($media['id'], $path, $import['svg']);
+        } else {
+            $this->writeSceneFiles($disk, $path, $import['svg'], $parts);
+        }
+        $this->parts->replace($media['id'], $parts);
+
+        $updated = $this->media->update($id, [
+            'path' => $path,
+            'filename' => $this->clientName($file),
+            'mime_type' => 'image/svg+xml',
+            'size' => strlen($import['svg']),
+            'meta' => array_merge(array_diff_key((array) ($media['meta'] ?? []), ['width' => true, 'height' => true]), self::size($import)),
+        ]);
+
+        if ($disk !== self::DATABASE) {
+            $this->deleteFiles($disk, [$media['path'], ...array_column($old, 'path')]);
+        }
+        $this->events->dispatch(new MediaChanged((string) $media['id']));
+        return ['media' => $updated, 'scene' => SceneSvg::scene($import, $media['id'])];
+    }
+
+    /**
+     * Whether a record is an imported scene SVG: an SVG with parts.
+     */
+    public function isSceneSvg(array $media): bool
+    {
+        return ($media['mime_type'] ?? null) === 'image/svg+xml' && $this->parts->all($media['id']) !== [];
+    }
+
+    /**
+     * The parts of a record, each with its URL.
+     *
+     * @return array<int, array>
+     */
+    public function parts(array $media): array
+    {
+        return array_map(fn (array $part) => $part + ['url' => $this->partUrl($media, $part)], $this->parts->all($media['id']));
+    }
+
+    /**
+     * Public URL of a part of a media record.
+     */
+    public function partUrl(array $media, array $part): ?string
+    {
+        if (($media['disk'] ?? null) === self::DATABASE) {
+            return $this->urls->route('lpb.media.part', ['media' => $media['id'], 'part' => $part['name'], 'file' => basename((string) $part['path'])]);
+        }
+
+        try {
+            return $this->files->disk($media['disk'])->url($part['path']);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Contents of a database-stored part, when $file is its current name.
+     *
+     * @return array{contents: string, mime_type: string, filename: string}|null
+     */
+    public function readPart(string|int $id, string $name, string $file): ?array
+    {
+        try {
+            $media = $this->media->find($id);
+            $part = $media && $media['disk'] === self::DATABASE ? $this->parts->find($media['id'], $name) : null;
+        } catch (Throwable) {
+            return null;
+        }
+        if ($part === null || basename((string) $part['path']) !== $file) {
+            return null;
+        }
+
+        $contents = $this->parts->contents($media['id'], $name, (string) $part['path']);
+        $extension = pathinfo((string) $part['path'], PATHINFO_EXTENSION);
+        return $contents === null ? null : ['contents' => $contents, 'mime_type' => $part['mime_type'], 'filename' => "{$name}.{$extension}"];
     }
 
     /**
@@ -178,14 +336,11 @@ class MediaStorage
             return false;
         }
 
+        $this->deleteParts($media);
         if ($media['disk'] === self::DATABASE) {
             $this->contents->delete($media['id']);
         } else {
-            try {
-                $this->files->disk($media['disk'])->delete($media['path']);
-            } catch (Throwable) {
-                // A record of a file on a disk that no longer exists can still be removed
-            }
+            $this->deleteFiles($media['disk'], [$media['path']]);
         }
 
         $deleted = $this->media->delete($id);
@@ -278,6 +433,76 @@ class MediaStorage
         $directory = trim((string) config('laravel-page-builder.media.directory', 'lpb'), '/');
         $name = strtolower(Ulid::generate()) . ".{$extension}";
         return $disk === self::DATABASE ? $name : ($directory === '' ? '' : "{$directory}/") . date('Y/m') . "/{$name}";
+    }
+
+    /**
+     * The part rows of an import: files next to the drawing on a disk, or
+     * contents for the database (served at media/{media}/{part}/{file}).
+     */
+    private function partRows(array $import, string $path, string $disk): array
+    {
+        $base = substr($path, 0, -strlen('.svg'));
+        return array_map(fn (array $part) => [
+            'name' => $part['name'],
+            'path' => $disk === self::DATABASE ? $path : "{$base}/{$part['name']}.svg",
+            'mime_type' => 'image/svg+xml',
+            'size' => strlen($part['svg']),
+            'meta' => self::size($part),
+            'contents' => $disk === self::DATABASE ? $part['svg'] : null,
+            'svg' => $part['svg'],
+        ], $import['parts']);
+    }
+
+    private function writeSceneFiles(string $disk, string $path, string $svg, array $parts): void
+    {
+        foreach ([['path' => $path, 'svg' => $svg], ...$parts] as $file) {
+            if (!$this->files->disk($disk)->put($file['path'], $file['svg'], ['visibility' => 'public'])) {
+                throw new InvalidValueException("The file could not be written to the '{$disk}' disk.");
+            }
+        }
+    }
+
+    /**
+     * Read an uploaded SVG within media.scene_svg.max_bytes.
+     */
+    private function sceneSvgContents(UploadedFile|File $file): string
+    {
+        $max = (int) config('laravel-page-builder.media.scene_svg.max_bytes', 2 * 1024 * 1024);
+        if ($file->getSize() > $max) {
+            throw new InvalidValueException('The SVG is larger than ' . intdiv($max, 1024) . ' KB.');
+        }
+        return (string) file_get_contents($file->getRealPath());
+    }
+
+    private function deleteParts(array $media): void
+    {
+        if ($media['disk'] !== self::DATABASE) {
+            $this->deleteFiles($media['disk'], array_column($this->parts->all($media['id']), 'path'));
+        }
+        $this->parts->delete($media['id']);
+    }
+
+    /**
+     * @param string[] $paths
+     */
+    private function deleteFiles(string $disk, array $paths): void
+    {
+        if ($paths === []) {
+            return;
+        }
+        try {
+            $this->files->disk($disk)->delete($paths);
+        } catch (Throwable) {
+            // A record of a file on a disk that no longer exists can still be removed
+        }
+    }
+
+    /**
+     * Width and height in whole pixels of a drawing or part.
+     */
+    private static function size(array $svg): array
+    {
+        return ['width' => max(1, (int) round($svg['width'])), 'height' => max(1, (int) round($svg['height']))];
     }
 
     private function writeToDisk(string $disk, string $path, UploadedFile|File $file): void

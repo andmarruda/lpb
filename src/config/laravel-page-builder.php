@@ -91,6 +91,10 @@ return [
     | (Lottie animations only; other JSON is refused) and
     | 'model/gltf-binary' (.glb models) to use them in scene layers.
     |
+    | scene_svg: importing a layered SVG as a scene (ADR 18), one media
+    | record with one part per layer. Every import is sanitized, so it works
+    | without image/svg+xml in 'mimes'. max_bytes is in bytes.
+    |
     */
     'media' => [
         'disk' => env('LPB_MEDIA_DISK', 'public'),
@@ -102,6 +106,10 @@ return [
             'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime',
             'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/webm', 'audio/aac',
         ],
+        'scene_svg' => [
+            'enabled' => env('LPB_SCENE_SVG', true),
+            'max_bytes' => (int) env('LPB_SCENE_SVG_MAX_BYTES', 2 * 1024 * 1024),
+        ],
     ],
 
     /*
@@ -111,11 +119,13 @@ return [
     |
     | Maximum block nesting depth and maximum number of nodes (blocks plus
     | widget instances) per page. Larger trees are rejected on write.
+    | max_patch_ops: operations per partial edit (PATCH .../tree, ADR 19).
     |
     */
     'limits' => [
         'max_depth' => (int) env('LPB_MAX_DEPTH', 10),
         'max_nodes' => (int) env('LPB_MAX_NODES', 1000),
+        'max_patch_ops' => (int) env('LPB_MAX_PATCH_OPS', 200),
     ],
 
     /*

@@ -25,6 +25,7 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         // Signed too: the controller checks the signature ignoring the ?after= cursor
         Route::get('live/{token}', [LiveController::class, 'show'])->name('live');
         Route::get('media/{media}/{file}', MediaFileController::class)->where('file', '[a-z0-9]+\\.[a-z0-9]+')->name('media.file');
+        Route::get('media/{media}/{part}/{file}', [MediaFileController::class, 'part'])->where(['part' => '[a-z0-9-]{1,40}', 'file' => '[a-z0-9]+\\.[a-z0-9]+'])->name('media.part');
     });
 
     // Editor (protected by middleware and the lpb.edit / lpb.publish Gates)
@@ -37,6 +38,7 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::patch('pages/{page}', [PageController::class, 'update'])->name('pages.update');
         Route::delete('pages/{page}', [PageController::class, 'destroy'])->name('pages.destroy');
         Route::put('pages/{page}/tree', [PageController::class, 'saveTree'])->name('pages.tree');
+        Route::patch('pages/{page}/tree', [PageController::class, 'patchTree'])->name('pages.tree.patch');
         Route::post('pages/{page}/publish', [PageController::class, 'publish'])->name('pages.publish');
         Route::post('pages/{page}/unpublish', [PageController::class, 'unpublish'])->name('pages.unpublish');
         Route::post('pages/{page}/archive', [PageController::class, 'archive'])->name('pages.archive');
@@ -69,6 +71,7 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::get('media', [MediaController::class, 'index'])->name('media.index');
         Route::post('media', [MediaController::class, 'store'])->name('media.store');
         Route::post('media/upload', [MediaController::class, 'upload'])->name('media.upload');
+        Route::post('media/scene-svg', [MediaController::class, 'sceneSvg'])->name('media.scene-svg');
         Route::post('media/{media}/replace', [MediaController::class, 'replace'])->name('media.replace');
         Route::get('media/{media}', [MediaController::class, 'show'])->name('media.show');
         Route::patch('media/{media}', [MediaController::class, 'update'])->name('media.update');

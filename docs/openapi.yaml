@@ -113,6 +113,17 @@ paths:
       responses:
         '200': { description: The file, with nosniff and a sandboxing Content-Security-Policy }
         '404': { $ref: '#/components/responses/NotFound' }
+  /media/{media}/{part}/{file}:
+    get:
+      tags: [delivery]
+      summary: A part of a media record on the "database" disk, such as one layer of a scene SVG (ADR 18; immutable, the name changes on replace)
+      parameters:
+        - { name: media, in: path, required: true, schema: { type: string } }
+        - { name: part, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$', example: tree } }
+        - { name: file, in: path, required: true, schema: { type: string, example: 01jbx3k2q8m4t0v9w7y6z5a1b2.svg } }
+      responses:
+        '200': { description: The part, with the same headers as media files }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /editor/widgets:
     get:
@@ -212,6 +223,44 @@ paths:
                 narration: { type: string, maxLength: 280, description: Shown with this change in an open live session (ADR 16) }
       responses:
         '200': { $ref: '#/components/responses/WorkingTree' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    patch:
+      tags: [editor]
+      summary: Apply node operations to the working tree (ADR 19)
+      description: |
+        The operations apply in order, in memory, to the working tree; the result is
+        validated and saved exactly like a full save (one save, one tree_version, the
+        same events and live recording). Either every operation lands or none does.
+
+        An operation that cannot apply (unknown id, parent or after, a path that does
+        not resolve, a malformed operation) gives 422 with `errors: [{path: "/ops/N",
+        message}]`. A validation error in the resulting tree gives the usual tree
+        pointer plus `op`, the index of the last operation that touched that node.
+        At most `limits.max_patch_ops` operations (default 200).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version, ops]
+              properties:
+                expected_version: { type: integer, minimum: 0 }
+                ops: { type: array, minItems: 1, maxItems: 200, items: { $ref: '#/components/schemas/PatchOp' } }
+                narration: { type: string, maxLength: 280, description: 'Opens this change in an open live session (ADR 16)' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tree_version, changed]
+                properties:
+                  tree_version: { type: integer }
+                  changed: { type: array, items: { type: string }, description: Ids of the nodes the operations named, in order }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -382,23 +431,55 @@ paths:
       responses:
         '201': { description: Media record with url }
         '422': { $ref: '#/components/responses/Invalid' }
+  /editor/media/scene-svg:
+    post:
+      tags: [editor]
+      summary: Import a layered SVG as one media record with one part per layer, and get a suggested scene config (ADR 18)
+      description: |
+        The drawing is sanitized (no DTD or entities, at most 20,000 elements and 64
+        levels; scripts, event handlers, foreign objects and external links and CSS
+        removed). Every top-level `<g id>` becomes a part named by its lowercased id
+        (`[a-z0-9-]`, at most 40 characters); content outside such groups becomes the
+        part `base`, at the bottom. `data-lpb-box`, `data-lpb-origin`, `data-lpb-depth`,
+        `data-lpb-frames`, `data-lpb-skip` and a `<title>` child describe a layer.
+        Works without image/svg+xml in media.mimes; disabled with
+        media.scene_svg.enabled. Stored on the default media disk.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: An SVG of at most media.scene_svg.max_bytes (default 2 MB) }
+                alt: { type: string }
+                collection: { type: string }
+      responses:
+        '201': { $ref: '#/components/responses/SceneSvg' }
+        '404': { description: The import is disabled }
+        '422': { $ref: '#/components/responses/Invalid' }
   /editor/media/{media}/replace:
     post:
       tags: [editor]
       summary: Replace the file of a media record; the id and meta are kept, the URL changes and payloads are refreshed
+      description: |
+        A scene SVG record (an SVG with parts) is imported again: parts keep their
+        names, so layers that use them show the new artwork. It answers like
+        `POST editor/media/scene-svg`, with 200.
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
       responses:
-        '200': { description: Media record with url }
+        '200': { description: 'Media record with url, or {media, scene} for a scene SVG' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
   /editor/media/{media}:
     get: { tags: [editor], summary: Media record with url, responses: { '200': { description: Media } } }
     patch: { tags: [editor], summary: 'Update details only: meta (alt, title, ...) and collection; refreshes payloads', responses: { '200': { description: Media } } }
-    delete: { tags: [editor], summary: Delete a media record and its file, responses: { '204': { description: Deleted } } }
+    delete: { tags: [editor], summary: Delete a media record, its file and its parts, responses: { '204': { description: Deleted } } }
 
 components:
   parameters:
@@ -428,7 +509,12 @@ components:
               errors:
                 oneOf:
                   - type: array
-                    items: { type: object, properties: { path: { type: string, example: /blocks/0/widgets/1/config/title }, message: { type: string } } }
+                    items:
+                      type: object
+                      properties:
+                        path: { type: string, example: /blocks/0/widgets/1/config/title }
+                        message: { type: string }
+                        op: { type: integer, description: 'Partial edits: index of the last operation that touched the node' }
                   - type: object
                     additionalProperties: { type: array, items: { type: string } }
     PageDetail:
@@ -437,6 +523,44 @@ components:
     WorkingTree:
       description: Working tree
       content: { application/json: { schema: { $ref: '#/components/schemas/WorkingTree' } } }
+    SceneSvg:
+      description: The media record with its parts, and the suggested scene config
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [media, scene]
+            properties:
+              media:
+                type: object
+                description: 'The media record (mime_type image/svg+xml, meta.width and meta.height from the viewBox) with url and parts'
+                properties:
+                  id: { type: [integer, string] }
+                  url: { type: string }
+                  parts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string, example: tree }
+                        path: { type: string }
+                        mime_type: { const: image/svg+xml }
+                        size: { type: integer }
+                        meta: { type: object, properties: { width: { type: integer }, height: { type: integer } } }
+                        url: { type: string, description: 'media/{media}/{part}/{file} on the database disk, else the disk URL' }
+              scene:
+                type: object
+                description: |
+                  A config for the scene widget: aspect (the reduced viewBox ratio when both sides
+                  are at most 32, else none) and one layer per part in stacking order, with type
+                  image or frames, media {"$media": id, "part": name}, z, alt, one top-left placement
+                  (the whole stage, or the data-lpb-box position) and origin and depth when given.
+                  No keyframes.
+                example:
+                  aspect: '16:9'
+                  layers:
+                    - { type: image, media: { $media: 12, part: base }, alt: '', z: 0, placements: [{ anchor: top-left, width: '100%', fit: contain }] }
+                    - { type: image, media: { $media: 12, part: tree }, alt: A tree, z: 1, placements: [{ anchor: top-left, offset_x: '25%', offset_y: '11.11%', width: '12.5%', fit: contain }], origin: { x: 50, y: 100 } }
   schemas:
     Message:
       type: object
@@ -516,9 +640,50 @@ components:
         title: { type: string, description: 'page: the new title' }
         narration: { type: string }
         at: { type: string, format: date-time }
+    MediaReference:
+      type: object
+      description: |
+        A media reference in a widget config. With `part`, it names a part of the record
+        (ADR 18), such as one layer of a scene SVG; delivery resolves it to
+        {id, part, url, mime_type, meta} where url and mime_type are the part's and meta is
+        the record's meta (alt, ...) with the part's width and height.
+      required: [$media]
+      properties:
+        $media: { type: [integer, string] }
+        part: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+      additionalProperties: false
+    PatchOp:
+      type: object
+      description: |
+        One operation of a partial edit (ADR 19). Ids are matched case-insensitively.
+        - insert: `node` (a block with its widgets and children, or a widget) under `parent`
+          (null for the root; a widget needs a block) right after the sibling `after` (null for first).
+        - update: merges the top-level keys of `config` into a widget's config (null deletes a key);
+          `styles` replaces the node's styles; a block may change `type`.
+        - set: sets the value at the JSON pointer `path` inside a widget's config; the parent must
+          exist; `-` or the length appends to a list.
+        - unset: removes the value at `path` (a list item or an object key).
+        - move: the node and its subtree to `parent` / `after`.
+        - remove: the node and its subtree.
+        - narrate: only `narration`, shown before the next operation's node in a live session.
+        Any operation may carry `narration`, attached to the first live operation on its node.
+      required: [op]
+      properties:
+        op: { enum: [insert, update, set, unset, move, remove, narrate] }
+        id: { type: string }
+        parent: { type: [string, 'null'] }
+        after: { type: [string, 'null'] }
+        node: { type: object }
+        config: { type: object }
+        styles: { type: array, items: { $ref: '#/components/schemas/StyleVariant' } }
+        type: { type: string }
+        path: { type: string, example: /layers/3/keyframes }
+        value: {}
+        narration: { type: string, maxLength: 280 }
+      example: { op: set, id: 01JC0000000000000000000000, path: /layers/3/keyframes, value: [{ at: 0, y: 0 }, { at: 1, y: -20, easing: back-out }] }
     Payload:
       type: object
-      description: Canonical page tree (format_version 1); media references resolved to {id, url, mime_type, meta} or null
+      description: Canonical page tree (format_version 1); media references resolved to {id, url, mime_type, meta} (plus part for a part reference, see MediaReference) or null
       required: [format_version, page, template, revision_id, design_version, blocks]
       properties:
         format_version: { const: 1 }

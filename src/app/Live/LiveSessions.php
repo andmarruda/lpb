@@ -25,6 +25,9 @@ class LiveSessions
     /** @var array<string, string> Narration of the next save, by page id */
     private array $narration = [];
 
+    /** @var array<string, array> Narration of the next save's nodes (ADR 19), by page id */
+    private array $notes = [];
+
     public function __construct(
         private LiveRepositoryInterface $sessions,
         private PageTreeRepositoryInterface $trees,
@@ -87,6 +90,23 @@ class LiveSessions
             unset($this->narration[$pageId]);
         } else {
             $this->narration[$pageId] = trim($text);
+        }
+    }
+
+    /**
+     * Attach narration to the nodes of the next save of a page (a partial
+     * edit, ADR 19): each sentence goes with the first operation on its node;
+     * one without a node is its own narrate operation, placed before the
+     * first operation on the node named by `before` (or last).
+     *
+     * @param array<int, array{id: string|null, before: string|null, text: string}> $notes Empty clears them
+     */
+    public function annotate(string $pageId, array $notes): void
+    {
+        if ($notes === []) {
+            unset($this->notes[$pageId]);
+        } else {
+            $this->notes[$pageId] = $notes;
         }
     }
 
@@ -166,9 +186,12 @@ class LiveSessions
 
             $tree = self::snapshot($tree);
             $ops = TreeDiff::diff($session['last_tree'], $tree);
+            $ops = self::withNotes($ops, $this->notes[$pageId] ?? []);
+            unset($this->notes[$pageId]);
             if (isset($this->narration[$pageId])) {
-                if ($ops === []) {
-                    $ops[] = ['op' => 'narrate'];
+                // The save's narration opens it: on its first operation, or before it when that one has its own
+                if ($ops === [] || isset($ops[0]['narration'])) {
+                    array_unshift($ops, ['op' => 'narrate']);
                 }
                 $ops[0]['narration'] = $this->narration[$pageId];
                 unset($this->narration[$pageId]);
@@ -179,6 +202,34 @@ class LiveSessions
         } finally {
             $lock?->release();
         }
+    }
+
+    /**
+     * @param array<int, array> $ops
+     * @param array<int, array{id: string|null, before: string|null, text: string}> $notes
+     * @return array<int, array>
+     */
+    private static function withNotes(array $ops, array $notes): array
+    {
+        $first = function (?string $id) use (&$ops): ?int {
+            foreach ($ops as $index => $op) {
+                if ($id !== null && ($op['id'] ?? null) === $id) {
+                    return $index;
+                }
+            }
+            return null;
+        };
+        foreach ($notes as $note) {
+            $at = $first($note['id']);
+            if ($at !== null && !isset($ops[$at]['narration'])) {
+                $ops[$at]['narration'] = $note['text'];
+                continue;
+            }
+            // A node narrated already gets a narrate operation before it; one not in the diff, at the end
+            $at ??= $first($note['before']);
+            array_splice($ops, $at ?? count($ops), 0, [['op' => 'narrate', 'narration' => $note['text']]]);
+        }
+        return $ops;
     }
 
     /**

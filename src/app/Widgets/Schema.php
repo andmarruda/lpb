@@ -124,14 +124,19 @@ final class Schema
         return $this->field($name, $properties(new self())->objectSchema());
     }
 
+    /** A part name of a media record (ADR 18) */
+    public const PART_PATTERN = '^[a-z0-9-]{1,40}$';
+
     /**
-     * A media reference: {"$media": id}, resolved in delivery payloads.
+     * A media reference: {"$media": id}, or {"$media": id, "part": name} for
+     * a part of the record (a layer of a scene SVG); resolved in delivery
+     * payloads.
      */
     public function media(string $name): self
     {
         return $this->field($name, [
             'type' => 'object',
-            'properties' => ['$media' => ['type' => ['integer', 'string']]],
+            'properties' => ['$media' => ['type' => ['integer', 'string']], 'part' => ['type' => 'string', 'pattern' => self::PART_PATTERN]],
             'required' => ['$media'],
             'additionalProperties' => false,
             'x-lpb-type' => 'media',

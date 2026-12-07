@@ -20,6 +20,8 @@ final class TypeScriptGenerator
             '',
             'export interface LpbMedia {',
             '  id: string | number;',
+            '  /** Set when the reference names a part of the record (a scene SVG layer) */',
+            '  part?: string;',
             '  url: string;',
             '  mime_type: string;',
             '  meta: Record<string, unknown>;',

@@ -5,8 +5,11 @@ use Andmarruda\Lpb\Contracts\PageRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PublishingServiceInterface;
 use Andmarruda\Lpb\Contracts\TemplateRepositoryInterface;
+use Andmarruda\Lpb\Exceptions\TreeValidationException;
+use Andmarruda\Lpb\Exceptions\TreeVersionConflictException;
 use Andmarruda\Lpb\Http\Controllers\Controller;
 use Andmarruda\Lpb\Live\LiveSessions;
+use Andmarruda\Lpb\Tree\TreePatch;
 use Andmarruda\Lpb\ValueObjects\SEO;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\JsonResponse;
@@ -120,6 +123,52 @@ class PageController extends Controller
         } finally {
             $live->narrate($page, null);
         }
+    }
+
+    /**
+     * Apply node operations to the working tree (ADR 19) and save the result
+     * like a full save. Responds with the new tree_version and the ids of
+     * the nodes the operations named; errors name the operation.
+     */
+    public function patchTree(Request $request, LiveSessions $live, string $page): JsonResponse
+    {
+        $this->authorizeEdit();
+        $max = (int) config('laravel-page-builder.limits.max_patch_ops', 200);
+        $data = $request->validate([
+            'expected_version' => ['required', 'integer', 'min:0'],
+            'ops' => ['required', 'array', "max:{$max}"],
+            'ops.*' => ['array'],
+            'ops.*.narration' => ['nullable', 'string', 'max:280'],
+            'narration' => ['nullable', 'string', 'max:280'],
+        ]);
+        $expected = (int) $data['expected_version'];
+
+        $tree = $this->trees->getWorkingTree($page);
+        if ($tree === null) {
+            return $this->notFound('Page not found.');
+        }
+        // Operations name what the client saw: they are not applied to a newer tree
+        if ($tree['tree_version'] !== $expected) {
+            throw new TreeVersionConflictException($tree['tree_version'], $expected);
+        }
+
+        $patch = TreePatch::apply($tree['blocks'], $request->input('ops'));
+
+        $live->narrate($page, $data['narration'] ?? null);
+        $live->annotate($page, $patch['notes']);
+        try {
+            $saved = $this->trees->saveTree($page, ['blocks' => $patch['blocks']], $expected);
+        } catch (TreeValidationException $e) {
+            throw new TreeValidationException(array_map(function (array $error) use ($patch) {
+                $op = TreePatch::opFor($patch['blocks'], $error['path'], $patch['touched']);
+                return $op === null ? $error : $error + ['op' => $op];
+            }, $e->errors()));
+        } finally {
+            $live->narrate($page, null);
+            $live->annotate($page, []);
+        }
+
+        return new JsonResponse(['tree_version' => $saved['tree_version'], 'changed' => $patch['changed']]);
     }
 
     public function publish(Request $request, string $page): JsonResponse

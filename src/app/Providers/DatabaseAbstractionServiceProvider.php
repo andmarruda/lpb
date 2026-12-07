@@ -24,6 +24,7 @@ use Andmarruda\Lpb\Events\PageTreeSaved;
 use Andmarruda\Lpb\Live\LiveSessions;
 use Andmarruda\Lpb\Contracts\SettingsRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaContentsRepositoryInterface;
+use Andmarruda\Lpb\Contracts\MediaPartRepositoryInterface;
 use Andmarruda\Lpb\Delivery\BumpDesignVersion;
 use Andmarruda\Lpb\Events\MediaChanged;
 use Andmarruda\Lpb\Delivery\UpdatePointers;
@@ -52,6 +53,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         MenuRepositoryInterface::class        => [Sql\MenuRepository::class, Mongo\MenuRepository::class],
         MediaRepositoryInterface::class       => [Sql\MediaRepository::class, Mongo\MediaRepository::class],
         MediaContentsRepositoryInterface::class => [Sql\MediaContentsRepository::class, Mongo\MediaContentsRepository::class],
+        MediaPartRepositoryInterface::class   => [Sql\MediaPartRepository::class, Mongo\MediaPartRepository::class],
         RevisionRepositoryInterface::class    => [Sql\RevisionRepository::class, Mongo\RevisionRepository::class],
         SettingsRepositoryInterface::class    => [Sql\SettingsRepository::class, Mongo\SettingsRepository::class],
         LiveRepositoryInterface::class        => [Sql\LiveRepository::class, Mongo\LiveRepository::class],

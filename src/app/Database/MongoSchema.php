@@ -6,6 +6,7 @@ use Andmarruda\Lpb\Models\Mongo\LiveOp;
 use Andmarruda\Lpb\Models\Mongo\LiveSession;
 use Andmarruda\Lpb\Models\Mongo\Media;
 use Andmarruda\Lpb\Models\Mongo\MediaFile;
+use Andmarruda\Lpb\Models\Mongo\MediaPart;
 use Andmarruda\Lpb\Models\Mongo\Menu;
 use Andmarruda\Lpb\Models\Mongo\Page;
 use Andmarruda\Lpb\Models\Mongo\Revision;
@@ -141,6 +142,20 @@ final class MongoSchema
                 ]),
                 'indexes' => [
                     ['key' => ['media_id' => 1], 'name' => 'uq_media_files_media', 'unique' => true],
+                ],
+            ],
+            (new MediaPart())->getTable() => [
+                'validator' => self::schema(['media_id', 'name', 'path', 'mime_type', 'size'], [
+                    'media_id' => $string,
+                    'name' => ['bsonType' => 'string', 'pattern' => '^[a-z0-9-]{1,40}$'],
+                    'path' => $string,
+                    'mime_type' => $string,
+                    'size' => ['bsonType' => ['int', 'long'], 'minimum' => 0],
+                    'meta' => ['bsonType' => ['object', 'array', 'null']],
+                    'contents' => $nullableString,
+                ]),
+                'indexes' => [
+                    ['key' => ['media_id' => 1, 'name' => 1], 'name' => 'uq_media_parts_name', 'unique' => true],
                 ],
             ],
             (new Revision())->getTable() => [
