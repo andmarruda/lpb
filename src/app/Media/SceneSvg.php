@@ -27,6 +27,9 @@ final class SceneSvg
 
     public const MAX_DEPTH = 64;
 
+    /** Largest coordinate accepted in a viewBox, box or origin */
+    public const MAX_COORDINATE = 1000000;
+
     /** A part name: a lowercased group id */
     public const PART_NAME = Schema::PART_PATTERN;
 
@@ -272,11 +275,25 @@ final class SceneSvg
     /**
      * CSS without comments, escapes, @import or url() other than #fragments.
      */
+    /**
+     * CSS that can only point inside the drawing: url(#id) with a plain id is
+     * kept, every other url() becomes none, and a drawing whose CSS could
+     * still load something (image-set(), @import, a scheme) is refused.
+     */
     private static function css(string $css): string
     {
         $css = str_replace('\\', '', preg_replace('#/\*.*?(\*/|$)#s', '', $css));
+        $fragments = [];
+        $css = preg_replace_callback('/url\(\s*([\'"]?)#([A-Za-z0-9_.:-]+)\1\s*\)/i', function (array $m) use (&$fragments) {
+            $fragments[] = "url(#{$m[2]})";
+            return "\u{1}" . (count($fragments) - 1) . "\u{1}";
+        }, $css);
+        $css = preg_replace('/url\([^)]*\)?/i', 'none', $css);
         $css = preg_replace('/@import[^;]*;?/i', '', $css);
-        return preg_replace_callback('/url\(\s*([\'"]?)(.*?)\1\s*\)/i', fn (array $m) => str_starts_with(trim($m[2]), '#') ? 'url(#' . ltrim(trim($m[2]), '#') . ')' : 'none', $css);
+        if (preg_match('#@import|image-set\s*\(|image\s*\(|cross-fade\s*\(|element\s*\(|://|\burl\b#i', $css)) {
+            throw new InvalidValueException('The SVG has CSS that could load files from elsewhere; only url(#id) is allowed.');
+        }
+        return preg_replace_callback("/\u{1}(\d+)\u{1}/", fn (array $m) => $fragments[(int) $m[1]], $css);
     }
 
     /**
@@ -493,7 +510,8 @@ final class SceneSvg
     {
         $items = preg_split('/[\s,]+/', trim($value), -1, PREG_SPLIT_NO_EMPTY);
         foreach ($items as $item) {
-            if (!is_numeric($item)) {
+            // Drawing coordinates stay within a million units, so sizes and ratios stay exact
+            if (!is_numeric($item) || !is_finite((float) $item) || abs((float) $item) > self::MAX_COORDINATE) {
                 return null;
             }
         }

@@ -279,4 +279,35 @@ class TreePatchTest extends TestCase
         $this->assertNull(TreePatch::opFor($result['blocks'], '/blocks', $result['touched']));
         $this->assertNull(TreePatch::opFor($result['blocks'], '/blocks/9/type', $result['touched']));
     }
+
+    /**
+     * Test nodes inserted under a parent can be moved, removed and guarded against cycles in the same patch
+     */
+    public function test_inserted_nodes_know_their_parent(): void
+    {
+        // A into the block just inserted under it: a cycle, refused instead of dropping both
+        $error = $this->error([
+            ['op' => 'insert', 'parent' => self::A, 'after' => null, 'node' => self::block(self::N)],
+            ['op' => 'move', 'id' => self::A, 'parent' => self::N, 'after' => null],
+        ]);
+        $this->assertSame('/ops/1', $error['path']);
+
+        // Moved out to the root: in one place only
+        $blocks = $this->apply([
+            ['op' => 'insert', 'parent' => self::A, 'after' => null, 'node' => self::block(self::N)],
+            ['op' => 'move', 'id' => self::N, 'parent' => null, 'after' => self::B],
+        ])['blocks'];
+        $this->assertSame([self::A, self::B, self::N], self::ids($blocks));
+        $this->assertSame([self::C], self::ids($blocks[0]['children']));
+
+        // Inserted and removed again: block and widget
+        $blocks = $this->apply([
+            ['op' => 'insert', 'parent' => self::A, 'after' => null, 'node' => self::block(self::N)],
+            ['op' => 'insert', 'parent' => self::A, 'after' => self::W2, 'node' => self::widget(self::NW)],
+            ['op' => 'remove', 'id' => self::N],
+            ['op' => 'remove', 'id' => self::NW],
+        ])['blocks'];
+        $this->assertSame([self::C], self::ids($blocks[0]['children']));
+        $this->assertSame([self::W1, self::W2], self::ids($blocks[0]['widgets']));
+    }
 }

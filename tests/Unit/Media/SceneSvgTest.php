@@ -89,7 +89,7 @@ class SceneSvgTest extends TestCase
     public function test_cleans_css(): void
     {
         $import = SceneSvg::import(self::svg(
-            '<style>@import url(https://evil.example/a.css); @import "b.css"; .a { fill: url(#sky) } .b { background: url("https://evil.example/c.png") } .c { background: u\\72l(https://evil.example/d.png) }</style>'
+            '<style>@import url(https://evil.example/a.css); @import "b.css"; .a { fill: url(#sky) } .b { background: url("https://evil.example/c.png") }</style>'
             . '<defs><linearGradient id="sky"/></defs>'
             . '<g id="tree" style="fill: url(#sky); background-image: url(https://evil.example/e.png)" filter="url(https://evil.example/f.svg#x)"><rect class="a" width="1" height="1"/></g>'
         ));
@@ -101,6 +101,37 @@ class SceneSvgTest extends TestCase
         }
         // A definition used by the styles comes with every part
         $this->assertStringContainsString('<linearGradient id="sky"', self::parts($import)['tree']);
+    }
+
+    /**
+     * Test CSS that could still load a file once cleaned is refused: escapes, comments joining a URL, quoted url() tricks, image-set()
+     */
+    public function test_refuses_css_that_could_load_files(): void
+    {
+        $message = 'only url(#id) is allowed';
+        // An escaped url( is already emptied by the sanitizer
+        $this->assertStringNotContainsString('evil', SceneSvg::import(self::svg('<style>.c { background: u\\72l(https://evil.example/d.png) }</style><g id="a"/>'))['svg']);
+        // Quoted url() values that would split into a remote url() once cleaned become none
+        foreach ([
+            '<style>@font-face{src:url("#a) , url(ht/**/tps://evil.example/f.woff")}</style><g id="a"/>',
+            '<g id="a" style="fill:url(&quot;#a) , url(ht/**/tps://evil.example/f&quot;)"/>',
+        ] as $body) {
+            $import = SceneSvg::import(self::svg($body));
+            foreach ([$import['svg'], ...array_column($import['parts'], 'svg')] as $svg) {
+                $this->assertStringNotContainsString('evil', $svg);
+            }
+        }
+        $this->rejects(self::svg('<style>rect{mask-image:image-set("ht/**/tps://evil.example/m.png" 1x)}</style><g id="a"/>'), $message);
+    }
+
+    /**
+     * Test a viewBox or box with huge or infinite numbers is refused, not a server error
+     */
+    public function test_refuses_huge_coordinates(): void
+    {
+        $this->rejects(self::svg('<g id="a"/>', 'viewBox="0 0 1e20 1e20"'), 'viewBox');
+        $this->rejects(self::svg('<g id="a"/>', 'viewBox="0 0 1e400 10"'), 'viewBox');
+        $this->rejects(self::svg('<g id="a" data-lpb-box="0 0 1e9 10"/>'), 'data-lpb-box');
     }
 
     /**

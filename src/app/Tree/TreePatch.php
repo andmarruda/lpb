@@ -124,7 +124,8 @@ final class TreePatch
                 }
                 $kind = array_key_exists('widget', $node) ? 'widget' : 'block';
                 $list = $this->targetList($kind, $op);
-                $id = $this->add($node, null, $i);
+                // The parent is recorded, so later operations of the same patch can detach or move the node
+                $id = $this->add($node, $list === '' ? null : explode('/', $list)[0], $i);
                 $this->place($id, $list, $op);
                 break;
 
