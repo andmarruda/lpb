@@ -4,6 +4,46 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.1-beta.6] — 2026-12-07
+
+### Added
+- Scene motion v2 (ADR 17). Every field is optional, so existing scenes
+  render as before.
+  - Easing presets (`back-in`, `back-out`, `back-in-out`, `bounce-out`,
+    `elastic-out`, `spring`) and `cubic-bezier(x1, y1, x2, y2)`.
+  - Keyframes: `scale_x`, `scale_y` (squash and stretch) and `skew_x`.
+  - Layers:
+    - `origin`, the pivot in percent of the layer;
+    - `depth`, for parallax;
+    - up to 3 `loops` that repeat in time;
+    - `playback` (`loop`, `pingpong`) with `fps` for frames.
+  - Scenes: `aspect` (a fixed stage ratio) with `aspect_fill`, and `camera`
+    keyframes (`x`, `y`, `zoom`).
+- Scene import from a layered SVG (ADR 18).
+  - `POST editor/media/scene-svg` sanitizes one drawing and stores it as
+    **one** media record. Each top-level `<g id>` becomes a part, which
+    keeps the drawing's `viewBox`, so the layer sits where it was drawn.
+  - It answers with the media record and a suggested scene config.
+  - Optional `data-lpb-box`, `data-lpb-origin`, `data-lpb-depth`,
+    `data-lpb-frames` and `data-lpb-skip` attributes describe layers in the
+    drawing. A `<title>` gives a layer its alt text.
+  - Media part references: `{"$media": 12, "part": "tree"}`. Parts are
+    served at `media/{media}/{part}/{file}` on the database disk.
+  - New table `lpb_media_parts` (additive migration) and the same MongoDB
+    collection (`php artisan lpb:install-mongo`).
+  - New dependency `enshrined/svg-sanitize`. Config:
+    `media.scene_svg.enabled` and `media.scene_svg.max_bytes`.
+- Partial tree edits (ADR 19).
+  - `PATCH editor/pages/{page}/tree` applies `insert`, `update`, `set`,
+    `unset`, `move`, `remove` and `narrate` operations in one atomic save,
+    with the same validation and version check as a full save.
+  - Each operation may carry its own live narration.
+  - Config `limits.max_patch_ops` (default 200).
+- ADR 20: live playback of scenes, a tour finale for long pages, recording
+  mode and stills for screenshots, implemented in the frontend packages.
+- Frontend packages: `@andmarruda/lpb-*` 0.0.5 render scene motion v2 and
+  play scenes in the live player.
+
 ## [0.1.1-beta.5] — 2026-12-05
 
 ### Added

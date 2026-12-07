@@ -141,9 +141,18 @@ Two library widgets tell stories while the page scrolls:
   is several scenes in a row. Lottie and model layers need the optional
   runtimes of `@andmarruda/lpb-core` and their file types enabled in
   `media.mimes` (see Media).
+  - Motion (ADR 17): easing presets (overshoot, anticipate, bounce,
+    elastic, spring) and `cubic-bezier()`, squash and stretch
+    (`scale_x`, `scale_y`), a pivot per layer (`origin`), loops that repeat
+    in time, frames played at their own `fps`, a fixed stage `aspect`, and a
+    `camera` with parallax by layer `depth`.
+  - Import (ADR 18): `POST editor/media/scene-svg` turns one layered SVG
+    into one media record with a part per top-level `<g id>`, and answers
+    with a scene config whose layers sit where they were drawn.
 
 Field types: `string`, `integer`, `number`, `boolean`, `enum`, `array`,
-`object`, `strings`, `media` (`{"$media": id}`, resolved in payloads),
+`object`, `strings`, `media` (`{"$media": id}`, or `{"$media": id, "part": name}`
+for a part of a scene SVG; resolved in payloads),
 `link`, `url`, `color` (a CSS colour or `{"$var": "token"}`) and `richText`
 (HTML; renderers sanitise it). A definition may also override
 `validate(array $config)` for checks the schema cannot express. Modifiers: `required`, `default`,
@@ -292,7 +301,11 @@ Under `/lpb/api` (see [docs/openapi.yaml](docs/openapi.yaml)):
   sessions, SSE or JSON).
 - Editor: widgets, pages (tree, publish, unpublish, archive, unarchive,
   revisions, rollback, restore, preview token, live sessions), templates,
-  menus and media.
+  menus and media (including the scene SVG import).
+  `PUT pages/{page}/tree` saves the whole tree; `PATCH pages/{page}/tree`
+  applies operations by node id (`insert`, `update`, `set`, `unset`,
+  `move`, `remove`, `narrate`) in one atomic save (ADR 19), so agents send
+  only what changes.
   Validation errors carry JSON pointers into the tree
   (`/blocks/0/widgets/1/config/title`); conflicts return 409 with
   `current_version`.
