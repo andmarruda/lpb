@@ -19,9 +19,9 @@ class ImageBox extends WidgetDefinition
     {
         return $s
             ->media('image')->required()->label('Image')
-            ->string('title')->required()->maxLength(200)->label('Title')
+            ->string('title')->translatable()->required()->maxLength(200)->label('Title')
             ->richText('description')->label('Description')
-            ->link('link')->label('Link')
+            ->link('link')->translatable()->label('Link')
             ->enum('position', ['top', 'left', 'right'])->default('top')->label('Image position');
     }
 

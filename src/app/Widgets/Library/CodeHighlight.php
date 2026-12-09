@@ -18,8 +18,8 @@ class CodeHighlight extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('language')->maxLength(40)->default('plaintext')->label('Language')
-            ->string('code')->required()->maxLength(100000)->label('Code')
+            ->string('language')->translatable(false)->maxLength(40)->default('plaintext')->label('Language')
+            ->string('code')->translatable(false)->required()->maxLength(100000)->label('Code')
             ->boolean('line_numbers')->default(false)->label('Line numbers');
     }
 

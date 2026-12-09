@@ -20,15 +20,15 @@ class Form extends WidgetDefinition
         return $s
             ->array('fields', fn (Schema $i) => $i
                 ->string('name')->required()->pattern('^[A-Za-z][A-Za-z0-9_]*$')->maxLength(60)
-                ->string('label')->maxLength(200)
+                ->string('label')->translatable()->maxLength(200)
                 ->enum('type', ['text', 'email', 'tel', 'url', 'number', 'date', 'textarea', 'select', 'checkbox', 'radio'])->default('text')
                 ->boolean('required')->default(false)
-                ->string('placeholder')->maxLength(200)
-                ->strings('options'))->required()->label('Fields')
-            ->string('submit_text')->maxLength(120)->default('Send')->label('Button text')
+                ->string('placeholder')->translatable()->maxLength(200)
+                ->strings('options')->translatable())->required()->label('Fields')
+            ->string('submit_text')->translatable()->maxLength(120)->default('Send')->label('Button text')
             ->url('action')->required()->label('Submit URL')->help('Endpoint of your application that receives the form')
             ->enum('method', ['post', 'get'])->default('post')->label('Method')
-            ->string('success_message')->maxLength(500)->label('Success message');
+            ->string('success_message')->translatable()->maxLength(500)->label('Success message');
     }
 
     public function example(): array

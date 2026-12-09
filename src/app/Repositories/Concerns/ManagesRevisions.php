@@ -23,9 +23,10 @@ trait ManagesRevisions
      * @param array $payload Full entity state at this moment
      * @param int $treeVersion The entity's tree_version the snapshot was taken at
      * @param string|null $createdBy Opaque user identifier
+     * @param string|null $locale Language version the snapshot publishes (ADR 22); null for the entity's own language
      * @return array The recorded revision as array
      */
-    public function record(string $type, string|int $id, array $payload, int $treeVersion, ?string $createdBy = null): array
+    public function record(string $type, string|int $id, array $payload, int $treeVersion, ?string $createdBy = null, ?string $locale = null): array
     {
         if (trim($type) === '') {
             throw new InvalidValueException('Revision type must be a non-empty string.');
@@ -34,6 +35,7 @@ trait ManagesRevisions
         return $this->model->create([
             'revisionable_type' => $type,
             'revisionable_id' => (string) $id,
+            'locale' => $locale,
             'payload' => $payload,
             'status' => PublishState::Published,
             'tree_version' => $treeVersion,
@@ -46,7 +48,7 @@ trait ManagesRevisions
      *
      * @param string $type
      * @param string|int $id Entity identifier
-     * @param array $revision payload and tree_version; optional id (kept), created_by and created_at
+     * @param array $revision payload and tree_version; optional id (kept), locale, created_by and created_at
      * @return array The stored revision as array
      */
     public function insert(string $type, string|int $id, array $revision): array
@@ -63,6 +65,7 @@ trait ManagesRevisions
         ], fn ($value) => $value !== null) + [
             'revisionable_type' => $type,
             'revisionable_id' => (string) $id,
+            'locale' => isset($revision['locale']) ? (string) $revision['locale'] : null,
             'payload' => $revision['payload'],
             'status' => PublishState::Published,
             'tree_version' => (int) ($revision['tree_version'] ?? 0),
@@ -94,13 +97,24 @@ trait ManagesRevisions
      * @param string $type
      * @param string|int $id
      * @param int $keep
-     * @param string|null $protectedId
+     * @param string|array|null $protectedId Revision id, or ids, that must be kept
+     * @param array|null $locales Count only revisions of these languages (null in the list for the entity's own); null for all
      * @return int Number of revisions deleted
      */
-    public function prune(string $type, string|int $id, int $keep, ?string $protectedId = null): int
+    public function prune(string $type, string|int $id, int $keep, string|array|null $protectedId = null, ?array $locales = null): int
     {
-        $ids = $this->revisionsOf($type, $id)->pluck($this->model->getKeyName())->map(fn ($key) => (string) $key)->all();
-        $stale = array_values(array_diff(array_slice($ids, max(0, $keep)), array_filter([$protectedId])));
+        $query = $this->revisionsOf($type, $id);
+        if ($locales !== null) {
+            $named = array_values(array_filter($locales, fn ($locale) => $locale !== null));
+            if (!in_array(null, $locales, true)) {
+                $query->whereIn('locale', $named);
+            } else {
+                $query->where(fn (Builder $query) => $named === [] ? $query->whereNull('locale') : $query->whereNull('locale')->orWhereIn('locale', $named));
+            }
+        }
+        $ids = $query->pluck($this->model->getKeyName())->map(fn ($key) => (string) $key)->all();
+        $protected = array_map('strval', array_filter((array) $protectedId));
+        $stale = array_values(array_diff(array_slice($ids, max(0, $keep)), $protected));
         if ($stale === []) {
             return 0;
         }

@@ -20,7 +20,7 @@ class Divider extends WidgetDefinition
         return $s
             ->enum('style', ['solid', 'dashed', 'dotted', 'double'])->default('solid')->label('Style')
             ->integer('weight')->min(1)->max(20)->default(1)->label('Weight (px)')
-            ->string('text')->maxLength(120)->label('Text in the middle');
+            ->string('text')->translatable()->maxLength(120)->label('Text in the middle');
     }
 
     public function example(): array

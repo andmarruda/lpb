@@ -19,8 +19,8 @@ class Testimonial extends WidgetDefinition
     {
         return $s
             ->richText('content')->required()->label('Content')
-            ->string('name')->maxLength(120)->label('Name')
-            ->string('role')->maxLength(120)->label('Title')
+            ->string('name')->translatable(false)->maxLength(120)->label('Name')
+            ->string('role')->translatable()->maxLength(120)->label('Title')
             ->media('image')->label('Photo')
             ->number('rating')->min(0)->max(5)->label('Rating');
     }

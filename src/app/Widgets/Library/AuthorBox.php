@@ -19,11 +19,11 @@ class AuthorBox extends WidgetDefinition
     {
         return $s
             ->media('image')->label('Photo')
-            ->string('name')->required()->maxLength(120)->label('Name')
-            ->string('role')->maxLength(120)->label('Title')
+            ->string('name')->translatable(false)->required()->maxLength(120)->label('Name')
+            ->string('role')->translatable()->maxLength(120)->label('Title')
             ->richText('bio')->label('Biography')
-            ->link('link')->label('Link')
-            ->string('link_text')->maxLength(60)->label('Link text');
+            ->link('link')->translatable()->label('Link')
+            ->string('link_text')->translatable()->maxLength(60)->label('Link text');
     }
 
     public function example(): array

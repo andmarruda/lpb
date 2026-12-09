@@ -16,14 +16,20 @@ use Andmarruda\Lpb\Support\Ulid;
  *     ['op' => 'move', 'id' => …, 'parent' => blockId|null, 'after' => siblingId|null]
  *     ['op' => 'remove', 'id' => …]
  *     ['op' => 'narrate', 'narration' => …]
+ *     ['op' => 'translate', 'locale' => 'en', 'id' => …, 'path' => '/title', 'value' => …]
  *
  * Positions name the previous sibling (`after`, null for the first), as live
  * operations do (ADR 16). Any operation may carry `narration`. The first
  * failing operation stops the patch with an error at /ops/N.
+ *
+ * translate (ADR 22) does not change the tree: it is returned for the
+ * caller to check against the patched tree and save in the language
+ * version, so one request changes the layout and its translations. A null
+ * value removes the translation.
  */
 final class TreePatch
 {
-    public const OPS = ['insert', 'update', 'set', 'unset', 'move', 'remove', 'narrate'];
+    public const OPS = ['insert', 'update', 'set', 'unset', 'move', 'remove', 'narrate', 'translate'];
 
     /** @var array<string, array> Node fields without widgets and children, by id */
     private array $nodes = [];
@@ -43,10 +49,13 @@ final class TreePatch
     /** @var array<string, true> */
     private array $changed = [];
 
+    /** @var array<int, array{locale: string, id: string, path: string, value: mixed}> Translate operations by index */
+    private array $translations = [];
+
     /**
      * @param array $blocks Nested blocks of the working tree
      * @param array $ops
-     * @return array{blocks: array, changed: string[], touched: array<string, int>, notes: array<int, array{id: string|null, before: string|null, text: string}>}
+     * @return array{blocks: array, changed: string[], touched: array<string, int>, notes: array<int, array{id: string|null, before: string|null, text: string}>, translations: array<int, array{locale: string, id: string, path: string, value: mixed}>}
      * @throws TreeValidationException At /ops/N for an operation that cannot be applied
      */
     public static function apply(array $blocks, array $ops): array
@@ -67,6 +76,7 @@ final class TreePatch
             'changed' => array_keys($patch->changed),
             'touched' => $patch->touched,
             'notes' => self::notes(array_values($ops)),
+            'translations' => $patch->translations,
         ];
     }
 
@@ -176,6 +186,24 @@ final class TreePatch
                 if (!isset($op['narration']) || trim($op['narration']) === '') {
                     throw new InvalidValueException('narrate needs a narration.');
                 }
+                return;
+
+            case 'translate':
+                $id = $this->existing($op);
+                if ($this->kinds[$id] !== 'widget') {
+                    throw new InvalidValueException("translate changes a widget's text; {$id} is a block.");
+                }
+                if (!is_string($op['locale'] ?? null) || trim($op['locale']) === '') {
+                    throw new InvalidValueException('translate needs a locale, such as en or pt-BR.');
+                }
+                $path = $op['path'] ?? null;
+                if (!is_string($path) || $path === '' || $path[0] !== '/') {
+                    throw new InvalidValueException('path must be a JSON pointer into the config, such as /title.');
+                }
+                if (!array_key_exists('value', $op)) {
+                    throw new InvalidValueException('translate needs a value (null removes the translation).');
+                }
+                $this->translations[$i] = ['locale' => $op['locale'], 'id' => $id, 'path' => $path, 'value' => $op['value']];
                 return;
         }
 

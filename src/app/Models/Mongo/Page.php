@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Andmarruda\Lpb\ValueObjects\PublishState;
 use Andmarruda\Lpb\Casts\SeoCast;
 use Andmarruda\Lpb\ValueObjects\Slug;
+use Andmarruda\Lpb\Locales\Locale;
 
 class Page extends Model
 {
@@ -18,6 +19,7 @@ class Page extends Model
     protected $fillable = [
         'title',
         'slug',
+        'locale',
         'status',
         'template_id',
         'template_slug',
@@ -26,14 +28,15 @@ class Page extends Model
     ];
 
     // blocks (nested tree), block_ids (index of every block id in the tree),
-    // tree_version and published_revision_id are maintained by the
-    // repositories and the publishing service, never mass assigned
+    // locales (language versions, ADR 22), tree_version and
+    // published_revision_id are maintained by the repositories and the
+    // publishing service, never mass assigned
     protected $attributes = [
         'status' => 'draft',
         'tree_version' => 0,
     ];
 
-    protected $hidden = ['block_ids'];
+    protected $hidden = ['block_ids', 'locales'];
 
     // metatags and blocks have no cast: an "array" cast would store them as
     // JSON strings instead of embedded documents.
@@ -57,6 +60,20 @@ class Page extends Model
         return Attribute::make(
             get: fn (?string $value) => $value,
             set: fn (Slug|string $value) => Slug::from((string) $value)->value(),
+        )->withoutObjectCaching();
+    }
+
+    /**
+     * Validate and normalize the BCP 47 language tag on write (ADR 22);
+     * the getter is explicit for the same reason as slug's.
+     *
+     * @return Attribute
+     */
+    protected function locale(): Attribute
+    {
+        return Attribute::make(
+            get: fn (?string $value) => $value,
+            set: fn (string $value) => Locale::normalize($value),
         )->withoutObjectCaching();
     }
 

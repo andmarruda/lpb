@@ -12,7 +12,9 @@ use MongoDB\Laravel\Connection as MongoConnection;
  * Creates the MongoDB collections with $jsonSchema validators and indexes.
  *
  * Safe to re-run: existing collections get their validator replaced and
- * existing indexes with the same definition are left as they are.
+ * existing indexes with the same definition are left as they are. Indexes
+ * a later version replaced are dropped, and fields added later are given
+ * to older documents (MongoSchema::backfills()) before indexes are built.
  */
 class InstallMongoCommand extends Command
 {
@@ -41,6 +43,8 @@ class InstallMongoCommand extends Command
         $existing = iterator_to_array($database->listCollectionNames(), false);
         $embeddedId = $connection->getRenameEmbeddedIdField() ? '_id' : 'id';
         $failed = false;
+        $obsolete = MongoSchema::obsoleteIndexes();
+        $backfills = MongoSchema::backfills();
 
         foreach (MongoSchema::collections($embeddedId) as $collection => $definition) {
             $options = [
@@ -56,6 +60,17 @@ class InstallMongoCommand extends Command
             } else {
                 $database->createCollection($collection, $options);
                 $this->line("Created collection: {$collection}");
+            }
+
+            if (in_array($collection, $existing, true)) {
+                $names = array_map(fn ($index) => $index->getName(), iterator_to_array($database->selectCollection($collection)->listIndexes(), false));
+                foreach (array_intersect($obsolete[$collection] ?? [], $names) as $name) {
+                    $database->selectCollection($collection)->dropIndex($name);
+                    $this->line("Dropped index: {$name} on {$collection}");
+                }
+                foreach ($backfills[$collection] ?? [] as [$filter, $set]) {
+                    $database->selectCollection($collection)->updateMany($filter, ['$set' => $set]);
+                }
             }
 
             foreach ($definition['indexes'] as $index) {

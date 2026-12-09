@@ -18,7 +18,7 @@ class PriceList extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('title')->required()->maxLength(200)->string('price')->required()->maxLength(40)->string('description')->maxLength(500)->media('image')->link('link'))->required()->label('Items');
+            ->array('items', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(200)->string('price')->translatable()->required()->maxLength(40)->string('description')->translatable()->maxLength(500)->media('image')->link('link')->translatable())->required()->label('Items');
     }
 
     public function example(): array

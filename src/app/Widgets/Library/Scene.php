@@ -60,7 +60,7 @@ class Scene extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('label')->maxLength(200)->label('Description')->help('Read by screen readers instead of the animation.')
+            ->string('label')->translatable()->maxLength(200)->label('Description')->help('Read by screen readers instead of the animation.')
             ->enum('trigger', ['scroll', 'enter', 'loop'])->default('scroll')->label('Plays')->help('Scroll: follows the scroll while pinned. Enter: plays once when shown. Loop: repeats while shown.')
             ->string('scroll_length')->maxLength(12)->pattern(Placement::LENGTH)->default('150vh')->label('Scroll length')->help('How much scrolling the scene lasts (scroll trigger).')
             ->integer('duration')->min(300)->max(30000)->default(4000)->label('Duration (ms)')->help('Enter and loop triggers.')
@@ -86,8 +86,8 @@ class Scene extends WidgetDefinition
                 ->media('media')->label('File')->help('Image, Lottie JSON or glTF binary (.glb), matching the type.')
                 ->array('frames', fn (Schema $f) => $f->media('image')->required()->label('Image'))->max(self::MAX_FRAMES)->label('Frames')->help('Poses shown in order (frames type).')
                 ->media('poster')->label('Poster')->help('Still image for Lottie and model layers, shown while loading and as fallback.')
-                ->string('alt')->maxLength(200)->label('Alternative text')
-                ->string('clip')->maxLength(100)->label('Animation clip')->help('Name of the glTF animation to play (model type); the first one when empty.')
+                ->string('alt')->translatable()->maxLength(200)->label('Alternative text')
+                ->string('clip')->translatable(false)->maxLength(100)->label('Animation clip')->help('Name of the glTF animation to play (model type); the first one when empty.')
                 ->integer('z')->min(0)->max(100)->default(0)->label('Stacking order')
                 ->array('placements', fn (Schema $p) => Placement::fields($p))->max(Placement::MAX)->label('Placement')
                 ->object('origin', fn (Schema $o) => $o

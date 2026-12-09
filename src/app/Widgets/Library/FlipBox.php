@@ -18,14 +18,14 @@ class FlipBox extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('front_icon')->maxLength(60)->label('Front icon')
+            ->string('front_icon')->translatable(false)->maxLength(60)->label('Front icon')
             ->media('front_image')->label('Front background')
-            ->string('front_title')->required()->maxLength(200)->label('Front title')
-            ->string('front_description')->maxLength(1000)->label('Front description')
-            ->string('back_title')->maxLength(200)->label('Back title')
-            ->string('back_description')->maxLength(1000)->label('Back description')
-            ->string('button_text')->maxLength(120)->label('Button text')
-            ->link('link')->label('Link')
+            ->string('front_title')->translatable()->required()->maxLength(200)->label('Front title')
+            ->string('front_description')->translatable()->maxLength(1000)->label('Front description')
+            ->string('back_title')->translatable()->maxLength(200)->label('Back title')
+            ->string('back_description')->translatable()->maxLength(1000)->label('Back description')
+            ->string('button_text')->translatable()->maxLength(120)->label('Button text')
+            ->link('link')->translatable()->label('Link')
             ->enum('effect', ['flip', 'slide', 'fade'])->default('flip')->label('Effect')
             ->enum('direction', ['horizontal', 'vertical'])->default('horizontal')->label('Direction');
     }

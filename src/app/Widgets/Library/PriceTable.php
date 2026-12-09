@@ -18,15 +18,15 @@ class PriceTable extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('heading')->required()->maxLength(120)->label('Heading')
-            ->string('subheading')->maxLength(200)->label('Subheading')
-            ->string('currency')->maxLength(10)->default('$')->label('Currency symbol')
-            ->string('price')->required()->maxLength(20)->label('Price')
-            ->string('period')->maxLength(40)->label('Period')
-            ->array('features', fn (Schema $i) => $i->string('text')->required()->maxLength(200)->boolean('included')->default(true))->label('Features')
-            ->string('button_text')->maxLength(120)->label('Button text')
-            ->link('link')->label('Link')
-            ->string('ribbon')->maxLength(40)->label('Ribbon');
+            ->string('heading')->translatable()->required()->maxLength(120)->label('Heading')
+            ->string('subheading')->translatable()->maxLength(200)->label('Subheading')
+            ->string('currency')->translatable()->maxLength(10)->default('$')->label('Currency symbol')
+            ->string('price')->translatable()->required()->maxLength(20)->label('Price')
+            ->string('period')->translatable()->maxLength(40)->label('Period')
+            ->array('features', fn (Schema $i) => $i->string('text')->translatable()->required()->maxLength(200)->boolean('included')->default(true))->label('Features')
+            ->string('button_text')->translatable()->maxLength(120)->label('Button text')
+            ->link('link')->translatable()->label('Link')
+            ->string('ribbon')->translatable()->maxLength(40)->label('Ribbon');
     }
 
     public function example(): array

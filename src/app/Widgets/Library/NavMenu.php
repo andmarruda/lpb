@@ -18,7 +18,7 @@ class NavMenu extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('location')->required()->maxLength(120)->label('Menu location')->help('Location of a menu, loaded from the delivery API')
+            ->string('location')->translatable(false)->required()->maxLength(120)->label('Menu location')->help('Location of a menu, loaded from the delivery API')
             ->enum('layout', ['horizontal', 'vertical', 'dropdown'])->default('horizontal')->label('Layout')
             ->enum('align', ['left', 'center', 'right', 'justify'])->default('left')->label('Alignment');
     }

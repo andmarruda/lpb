@@ -1,6 +1,7 @@
 <?php
 namespace Andmarruda\Lpb\Database;
 
+use Andmarruda\Lpb\Locales\Locale;
 use Andmarruda\Lpb\Models\Mongo\GlobalSetting;
 use Andmarruda\Lpb\Models\Mongo\LiveOp;
 use Andmarruda\Lpb\Models\Mongo\LiveSession;
@@ -24,6 +25,8 @@ final class MongoSchema
 {
     private const SLUG_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 
+    private const LOCALE_PATTERN = '^[a-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$';
+
     /**
      * Collection definitions keyed by collection name.
      *
@@ -38,12 +41,14 @@ final class MongoSchema
         $slug = ['bsonType' => 'string', 'pattern' => self::SLUG_PATTERN];
         $order = ['bsonType' => ['int', 'long'], 'minimum' => 0];
         $nullableObject = ['bsonType' => ['object', 'null']];
+        $locale = ['bsonType' => 'string', 'pattern' => self::LOCALE_PATTERN];
 
         return [
             (new Page())->getTable() => [
                 'validator' => self::schema(['title', 'slug', 'status'], [
                     'title' => $string,
                     'slug' => $slug,
+                    'locale' => $locale,
                     'status' => ['enum' => array_column(PublishState::cases(), 'value')],
                     'template_id' => $nullableString,
                     'template_slug' => ['bsonType' => ['string', 'null'], 'pattern' => self::SLUG_PATTERN],
@@ -55,6 +60,23 @@ final class MongoSchema
                     'tree_version' => ['bsonType' => ['int', 'long'], 'minimum' => 0],
                     'published_revision_id' => $nullableString,
                     'block_ids' => ['bsonType' => 'array', 'items' => $string],
+                    // Language versions (ADR 22); translations are {key, value, source}
+                    'locales' => self::listOf(['locale', 'slug', 'status', 'translations_version'], [
+                        'locale' => $locale,
+                        'slug' => $slug,
+                        'title' => $nullableString,
+                        'seo' => $nullableObject,
+                        'missing_policy' => ['enum' => ['fallback', 'block']],
+                        'status' => ['enum' => [PublishState::Draft->value, PublishState::Published->value]],
+                        'published_revision_id' => $nullableString,
+                        'published_tree_version' => ['bsonType' => ['int', 'long', 'null']],
+                        'published_translations_version' => ['bsonType' => ['int', 'long', 'null']],
+                        'translations' => self::listOf(['key', 'source'], [
+                            'key' => $string,
+                            'source' => $string,
+                        ]),
+                        'translations_version' => ['bsonType' => ['int', 'long'], 'minimum' => 0],
+                    ]),
                     // $jsonSchema cannot describe a recursive tree: only root
                     // blocks and their widgets are checked here; the
                     // repositories validate every level before writing
@@ -74,7 +96,14 @@ final class MongoSchema
                     ]),
                 ]),
                 'indexes' => [
-                    ['key' => ['slug' => 1], 'name' => 'uq_pages_slug', 'unique' => true],
+                    // Slugs are unique per language (ADR 22), for pages and their language versions
+                    ['key' => ['locale' => 1, 'slug' => 1], 'name' => 'uq_pages_locale_slug', 'unique' => true],
+                    [
+                        'key' => ['locales.locale' => 1, 'locales.slug' => 1],
+                        'name' => 'uq_pages_locales_slug',
+                        'unique' => true,
+                        'partialFilterExpression' => ['locales.slug' => ['$exists' => true]],
+                    ],
                     ['key' => ['status' => 1], 'name' => 'idx_pages_status'],
                     ['key' => ['template_id' => 1], 'name' => 'idx_pages_template'],
                     ['key' => ['block_ids' => 1], 'name' => 'idx_pages_block_ids'],
@@ -165,6 +194,7 @@ final class MongoSchema
                     'payload' => ['bsonType' => ['object', 'array']],
                     'status' => ['enum' => array_column(PublishState::cases(), 'value')],
                     'tree_version' => ['bsonType' => ['int', 'long'], 'minimum' => 0],
+                    'locale' => ['bsonType' => ['string', 'null']],
                     'created_by' => $nullableString,
                 ]),
                 'indexes' => [
@@ -202,6 +232,33 @@ final class MongoSchema
                     ['key' => ['key' => 1], 'name' => 'uq_global_settings_key', 'unique' => true],
                 ],
             ],
+        ];
+    }
+
+    /**
+     * Indexes replaced by later versions, dropped when present, by collection.
+     *
+     * @return array<string, string[]>
+     */
+    public static function obsoleteIndexes(): array
+    {
+        return [
+            // Slugs became unique per language (ADR 22)
+            (new Page())->getTable() => ['uq_pages_slug'],
+        ];
+    }
+
+    /**
+     * Fields given to documents written before they existed, as
+     * [filter, $set] by collection; applied before indexes are created.
+     *
+     * @return array<string, array<int, array{0: array, 1: array}>>
+     */
+    public static function backfills(): array
+    {
+        return [
+            // The page's own language (ADR 22), as the SQL migration's default
+            (new Page())->getTable() => [[['locale' => ['$exists' => false]], ['locale' => Locale::default()]]],
         ];
     }
 

@@ -17,7 +17,16 @@ interface PageRepositoryInterface extends RepositoryInterface
      */
     public const REVISION_TYPE = 'page';
 
-    public function findBySlug(string $slug): ?array;
+    /**
+     * A page by its own slug. Slugs are unique per language (ADR 22): with
+     * a locale, the page whose own language it is; without, any page with
+     * the slug.
+     *
+     * @param string $slug
+     * @param string|null $locale
+     * @return array|null
+     */
+    public function findBySlug(string $slug, ?string $locale = null): ?array;
 
     /**
      * A page by slug with template (or null), blocks with their widget

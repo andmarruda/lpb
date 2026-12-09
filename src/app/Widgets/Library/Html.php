@@ -18,7 +18,7 @@ class Html extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('code')->required()->maxLength(100000)->label('HTML code')->help('Rendered as is: only trusted editors should use it');
+            ->string('code')->translatable(false)->required()->maxLength(100000)->label('HTML code')->help('Rendered as is: only trusted editors should use it');
     }
 
     public function example(): array

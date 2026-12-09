@@ -15,6 +15,8 @@ use Andmarruda\Lpb\Lpb;
 use Andmarruda\Lpb\Widgets\WidgetRegistry;
 use Andmarruda\Lpb\Contracts\PageRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
+use Andmarruda\Lpb\Contracts\PageLocaleRepositoryInterface;
+use Andmarruda\Lpb\Delivery\LocaleUrls;
 use Andmarruda\Lpb\Contracts\PublishingServiceInterface;
 use Andmarruda\Lpb\Publishing\PublishingService;
 use Andmarruda\Lpb\Contracts\BlockRepositoryInterface;
@@ -50,6 +52,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
     protected array $repositories = [
         PageRepositoryInterface::class        => [Sql\PageRepository::class, Mongo\PageRepository::class],
         PageTreeRepositoryInterface::class    => [Sql\PageTreeRepository::class, Mongo\PageTreeRepository::class],
+        PageLocaleRepositoryInterface::class  => [Sql\PageLocaleRepository::class, Mongo\PageLocaleRepository::class],
         TemplateRepositoryInterface::class    => [Sql\TemplateRepository::class, Mongo\TemplateRepository::class],
         BlockRepositoryInterface::class       => [Sql\BlockRepository::class, Mongo\BlockRepository::class],
         MenuRepositoryInterface::class        => [Sql\MenuRepository::class, Mongo\MenuRepository::class],
@@ -78,6 +81,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         $this->app->bind(PublishingServiceInterface::class, PublishingService::class);
         $this->app->singleton(Lpb::class);
         $this->app->singleton(LiveSessions::class);
+        $this->app->singleton(LocaleUrls::class);
     }
 
     public function boot(): void

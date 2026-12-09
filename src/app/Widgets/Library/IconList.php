@@ -18,7 +18,7 @@ class IconList extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('text')->required()->maxLength(300)->string('icon')->maxLength(60)->link('link'))->required()->label('Items')
+            ->array('items', fn (Schema $i) => $i->string('text')->translatable()->required()->maxLength(300)->string('icon')->translatable(false)->maxLength(60)->link('link')->translatable())->required()->label('Items')
             ->enum('layout', ['vertical', 'horizontal'])->default('vertical')->label('Layout');
     }
 

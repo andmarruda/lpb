@@ -4,7 +4,7 @@
     payload. Publish it with: php artisan vendor:publish --tag=lpb-views
 --}}
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ $lpb['locale'] ?? str_replace('_', '-', app()->getLocale()) }}" dir="{{ $lpb['dir'] ?? 'ltr' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -18,7 +18,7 @@ class Slides extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('slides', fn (Schema $i) => $i->string('heading')->maxLength(200)->string('description')->maxLength(1000)->string('button_text')->maxLength(120)->link('link')->media('background')->string('background_color')->maxLength(40))->required()->label('Slides')
+            ->array('slides', fn (Schema $i) => $i->string('heading')->translatable()->maxLength(200)->string('description')->translatable()->maxLength(1000)->string('button_text')->translatable()->maxLength(120)->link('link')->translatable()->media('background')->string('background_color')->translatable(false)->maxLength(40))->required()->label('Slides')
             ->integer('height')->min(100)->max(2000)->default(400)->label('Height (px)')
             ->boolean('autoplay')->default(true)->label('Autoplay')
             ->integer('interval')->min(1000)->max(60000)->default(5000)->label('Interval (ms)')

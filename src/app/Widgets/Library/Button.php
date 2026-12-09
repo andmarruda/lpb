@@ -18,11 +18,11 @@ class Button extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('text')->required()->maxLength(120)->label('Text')
-            ->link('link')->label('Link')
+            ->string('text')->translatable()->required()->maxLength(120)->label('Text')
+            ->link('link')->translatable()->label('Link')
             ->enum('variant', ['primary', 'secondary', 'outline', 'link'])->default('primary')->label('Style')
             ->enum('size', ['xs', 'sm', 'md', 'lg', 'xl'])->default('md')->label('Size')
-            ->string('icon')->label('Icon')
+            ->string('icon')->translatable(false)->label('Icon')
             ->enum('icon_position', ['before', 'after'])->default('before')->label('Icon position')
             ->boolean('full_width')->default(false)->label('Full width');
     }

@@ -21,9 +21,9 @@ class Counter extends WidgetDefinition
             ->number('start')->default(0)->label('Start')
             ->number('end')->required()->label('End')
             ->integer('duration')->min(0)->max(60000)->default(2000)->label('Animation (ms)')
-            ->string('prefix')->maxLength(20)->label('Prefix')
-            ->string('suffix')->maxLength(20)->label('Suffix')
-            ->string('title')->maxLength(200)->label('Title')
+            ->string('prefix')->translatable()->maxLength(20)->label('Prefix')
+            ->string('suffix')->translatable()->maxLength(20)->label('Suffix')
+            ->string('title')->translatable()->maxLength(200)->label('Title')
             ->boolean('thousand_separator')->default(true)->label('Thousand separator');
     }
 

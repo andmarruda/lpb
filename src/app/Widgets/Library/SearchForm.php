@@ -20,8 +20,8 @@ class SearchForm extends WidgetDefinition
         return $s
             ->url('action')->required()->default('/search')->label('Search URL')
             ->string('param')->pattern('^[A-Za-z][A-Za-z0-9_]*$')->maxLength(40)->default('q')->label('Query parameter')
-            ->string('placeholder')->maxLength(200)->default('Search…')->label('Placeholder')
-            ->string('button_text')->maxLength(60)->label('Button text');
+            ->string('placeholder')->translatable()->maxLength(200)->default('Search…')->label('Placeholder')
+            ->string('button_text')->translatable()->maxLength(60)->label('Button text');
     }
 
     public function example(): array

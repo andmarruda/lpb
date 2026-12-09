@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Andmarruda\Lpb\ValueObjects\PublishState;
 use Andmarruda\Lpb\Casts\SeoCast;
 use Andmarruda\Lpb\ValueObjects\Slug;
+use Andmarruda\Lpb\Locales\Locale;
 
 class Page extends Model
 {
@@ -21,6 +22,7 @@ class Page extends Model
     protected $fillable = [
         'title',
         'slug',
+        'locale',
         'status',
         'template_id',
         'seo',
@@ -47,6 +49,16 @@ class Page extends Model
     protected function slug(): Attribute
     {
         return Attribute::set(fn (Slug|string $value) => Slug::from((string) $value)->value());
+    }
+
+    /**
+     * Validate and normalize the BCP 47 language tag on write (ADR 22)
+     *
+     * @return Attribute
+     */
+    protected function locale(): Attribute
+    {
+        return Attribute::set(fn (string $value) => Locale::normalize($value));
     }
 
     /**
@@ -97,6 +109,16 @@ class Page extends Model
     public function scopeBySlug($query, string $slug)
     {
         return $query->where('slug', $slug);
+    }
+
+    /**
+     * Language versions other than the page's own (ADR 22)
+     *
+     * @return HasMany
+     */
+    public function locales(): HasMany
+    {
+        return $this->hasMany(PageLocale::class, 'page_id', 'id')->orderBy('locale');
     }
 
     /**

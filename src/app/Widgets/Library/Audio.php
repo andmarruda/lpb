@@ -20,7 +20,7 @@ class Audio extends WidgetDefinition
         return $s
             ->media('file')->label('Audio file')
             ->url('url')->label('Audio URL')
-            ->string('title')->maxLength(200)->label('Title')
+            ->string('title')->translatable()->maxLength(200)->label('Title')
             ->boolean('autoplay')->default(false)->label('Autoplay')
             ->boolean('loop')->default(false)->label('Loop');
     }

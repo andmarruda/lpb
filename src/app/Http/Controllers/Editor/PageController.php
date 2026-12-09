@@ -9,6 +9,8 @@ use Andmarruda\Lpb\Exceptions\TreeValidationException;
 use Andmarruda\Lpb\Exceptions\TreeVersionConflictException;
 use Andmarruda\Lpb\Http\Controllers\Controller;
 use Andmarruda\Lpb\Live\LiveSessions;
+use Andmarruda\Lpb\Locales\Locale;
+use Andmarruda\Lpb\Locales\PageLocales;
 use Andmarruda\Lpb\Packages\ExportOptions;
 use Andmarruda\Lpb\Packages\ImportOptions;
 use Andmarruda\Lpb\Packages\PackageFile;
@@ -17,6 +19,7 @@ use Andmarruda\Lpb\Packages\PackageReader;
 use Andmarruda\Lpb\Packages\PagePackages;
 use Andmarruda\Lpb\Tree\TreePatch;
 use Andmarruda\Lpb\ValueObjects\SEO;
+use Andmarruda\Lpb\ValueObjects\Slug;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,6 +37,7 @@ class PageController extends Controller
         private PageRepositoryInterface $pages,
         private PageTreeRepositoryInterface $trees,
         private PublishingServiceInterface $publishing,
+        private PageLocales $locales,
     ) {
     }
 
@@ -50,8 +54,11 @@ class PageController extends Controller
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'slug' => ['required', 'string', 'max:255'],
+            'locale' => ['sometimes', 'string', 'max:' . Locale::MAX_LENGTH],
         ]);
 
+        $data['locale'] = Locale::normalize($data['locale'] ?? Locale::default());
+        $this->locales->assertSlugFree($data['locale'], Slug::from($data['slug'])->value());
         $page = $this->pages->create($data);
         return new JsonResponse($this->detail((string) $page['id']), 201);
     }
@@ -63,18 +70,21 @@ class PageController extends Controller
     }
 
     /**
-     * Title, slug, SEO, metatags (set by name) and template.
+     * Title, slug, locale (the page's own language, ADR 22), SEO, metatags
+     * (set by name) and template.
      */
     public function update(Request $request, TemplateRepositoryInterface $templates, string $page): JsonResponse
     {
         $this->authorizeEdit();
-        if (!$this->pages->find($page)) {
+        $found = $this->pages->find($page);
+        if (!$found) {
             return $this->notFound('Page not found.');
         }
 
         $data = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
             'slug' => ['sometimes', 'string', 'max:255'],
+            'locale' => ['sometimes', 'string', 'max:' . Locale::MAX_LENGTH],
             'seo' => ['sometimes', 'nullable', 'array'],
             'metatags' => ['sometimes', 'array'],
             'metatags.*.name' => ['required', 'string', 'max:255'],
@@ -82,7 +92,17 @@ class PageController extends Controller
             'template_id' => ['sometimes', 'nullable', 'string'],
         ]);
 
-        $fields = array_intersect_key($data, array_flip(['title', 'slug']));
+        $fields = array_intersect_key($data, array_flip(['title', 'slug', 'locale']));
+        if (isset($fields['slug']) || isset($fields['locale'])) {
+            $locale = Locale::normalize($fields['locale'] ?? Locale::of($found));
+            if ($locale !== Locale::of($found) && $this->locales->find($page, $locale) !== null) {
+                throw ValidationException::withMessages(['locale' => "The page has a '{$locale}' version; delete it before making it the page's own language."]);
+            }
+            $this->locales->assertSlugFree($locale, Slug::from($fields['slug'] ?? $found['slug'])->value(), $page);
+            if (isset($fields['locale'])) {
+                $fields['locale'] = $locale;
+            }
+        }
         if ($fields !== []) {
             $this->pages->update($page, $fields);
         }
@@ -135,7 +155,10 @@ class PageController extends Controller
     /**
      * Apply node operations to the working tree (ADR 19) and save the result
      * like a full save. Responds with the new tree_version and the ids of
-     * the nodes the operations named; errors name the operation.
+     * the nodes the operations named; errors name the operation. translate
+     * operations (ADR 22) are saved in their language versions after the
+     * tree, and the response adds their translations_version by locale; a
+     * patch of translations only leaves the tree and its version as they are.
      */
     public function patchTree(Request $request, LiveSessions $live, string $page): JsonResponse
     {
@@ -160,6 +183,11 @@ class PageController extends Controller
         }
 
         $patch = TreePatch::apply($tree['blocks'], $request->input('ops'));
+        // Translations (ADR 22) are checked against the patched tree before anything is saved
+        $staged = $patch['translations'] === [] ? [] : $this->locales->stage($page, $patch['blocks'], $patch['translations']);
+        if ($staged !== [] && $patch['changed'] === []) {
+            return new JsonResponse(['tree_version' => $tree['tree_version'], 'changed' => [], 'translations' => $this->locales->commit($page, $staged)]);
+        }
 
         $live->narrate($page, $data['narration'] ?? null);
         $live->annotate($page, $patch['notes']);
@@ -175,7 +203,11 @@ class PageController extends Controller
             $live->annotate($page, []);
         }
 
-        return new JsonResponse(['tree_version' => $saved['tree_version'], 'changed' => $patch['changed']]);
+        $response = ['tree_version' => $saved['tree_version'], 'changed' => $patch['changed']];
+        if ($staged !== []) {
+            $response['translations'] = $this->locales->commit($page, $staged);
+        }
+        return new JsonResponse($response);
     }
 
     public function publish(Request $request, string $page): JsonResponse
@@ -251,7 +283,8 @@ class PageController extends Controller
 
     /**
      * Import a package (multipart "file") as a new page; optional slug,
-     * keep_ids, draft and reuse_media. A package with a published revision
+     * keep_ids, draft, reuse_media and locale_slugs (new slugs of its
+     * language versions by locale, ADR 22). A package with a published revision
      * also needs lpb.publish, unless it is imported as a draft.
      */
     public function import(Request $request, PagePackages $packages): JsonResponse
@@ -263,6 +296,8 @@ class PageController extends Controller
             'keep_ids' => ['sometimes', 'boolean'],
             'draft' => ['sometimes', 'boolean'],
             'reuse_media' => ['sometimes', 'boolean'],
+            'locale_slugs' => ['sometimes', 'array'],
+            'locale_slugs.*' => ['string', 'max:255'],
         ]);
 
         $file = PackageFile::at($request->file('file')->getRealPath());
@@ -276,22 +311,33 @@ class PageController extends Controller
             keepIds: $request->boolean('keep_ids'),
             draft: $draft,
             reuseMedia: $request->boolean('reuse_media'),
+            localeSlugs: $data['locale_slugs'] ?? [],
         ));
         return new JsonResponse($this->detail((string) $page['id']), 201);
     }
 
     /**
-     * A signed, expiring URL of the preview payload.
+     * A signed, expiring URL of the preview payload; with locale, of one of
+     * the page's language versions (ADR 22).
      */
-    public function previewToken(Encrypter $encrypter, string $page): JsonResponse
+    public function previewToken(Request $request, Encrypter $encrypter, string $page): JsonResponse
     {
         $this->authorizeEdit();
-        if (!$this->pages->find($page)) {
+        $found = $this->pages->find($page);
+        if (!$found) {
             return $this->notFound('Page not found.');
+        }
+        $locale = $request->input('locale');
+        $subject = $page;
+        if (is_string($locale) && $locale !== '' && Locale::normalize($locale) !== Locale::of($found)) {
+            if ($this->locales->find($page, $locale) === null) {
+                return $this->notFound("The page has no '{$locale}' version.");
+            }
+            $subject .= '|' . Locale::normalize($locale);
         }
 
         $expires = Carbon::now()->addSeconds((int) config('laravel-page-builder.preview.ttl', 3600));
-        $url = URL::temporarySignedRoute('lpb.preview', $expires, ['token' => $encrypter->encryptString($page)]);
+        $url = URL::temporarySignedRoute('lpb.preview', $expires, ['token' => $encrypter->encryptString($subject)]);
 
         return new JsonResponse(['url' => $url, 'expires_at' => $expires->toIso8601String()]);
     }
@@ -302,6 +348,7 @@ class PageController extends Controller
             'id' => (string) $page['id'],
             'title' => $page['title'],
             'slug' => $page['slug'],
+            'locale' => Locale::of($page),
             'status' => $page['status'],
             'template_id' => $page['template_id'] ?? null,
             'tree_version' => (int) ($page['tree_version'] ?? 0),
@@ -312,11 +359,12 @@ class PageController extends Controller
     }
 
     /**
-     * Page fields, the working tree and its tree_version.
+     * Page fields, its language versions with their state (ADR 22), the
+     * working tree and its tree_version.
      */
     private function detail(string $pageId): array
     {
         $tree = $this->trees->getWorkingTree($pageId);
-        return $this->summary($this->pages->find($pageId)) + ['tree' => $tree];
+        return $this->summary($this->pages->find($pageId)) + ['locales' => $this->locales->all($pageId), 'tree' => $tree];
     }
 }

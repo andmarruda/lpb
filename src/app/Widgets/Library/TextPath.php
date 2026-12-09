@@ -18,10 +18,10 @@ class TextPath extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('text')->required()->maxLength(200)->label('Text')
+            ->string('text')->translatable()->required()->maxLength(200)->label('Text')
             ->enum('shape', ['wave', 'arc', 'circle', 'line'])->default('wave')->label('Path')
             ->integer('font_size')->min(8)->max(200)->default(24)->label('Font size (px)')
-            ->link('link')->label('Link');
+            ->link('link')->translatable()->label('Link');
     }
 
     public function example(): array

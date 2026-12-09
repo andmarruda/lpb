@@ -19,7 +19,7 @@ class Blockquote extends WidgetDefinition
     {
         return $s
             ->richText('content')->required()->label('Quote')
-            ->string('author')->maxLength(200)->label('Author')
+            ->string('author')->translatable(false)->maxLength(200)->label('Author')
             ->url('cite')->label('Source URL');
     }
 

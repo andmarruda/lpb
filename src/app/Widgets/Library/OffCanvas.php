@@ -18,8 +18,8 @@ class OffCanvas extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('trigger_text')->required()->maxLength(60)->default('Open')->label('Button text')
-            ->string('title')->maxLength(200)->label('Panel title')
+            ->string('trigger_text')->translatable()->required()->maxLength(60)->default('Open')->label('Button text')
+            ->string('title')->translatable()->maxLength(200)->label('Panel title')
             ->richText('content')->label('Content')
             ->enum('position', ['left', 'right'])->default('right')->label('Side');
     }

@@ -113,7 +113,7 @@ class PageRepositoryTest extends TestCase
 
         $this->modelMock->shouldReceive('create')
             ->once()
-            ->with($data)
+            ->with($data + ['locale' => 'en'])
             ->andReturn($pageMock);
 
         $result = $this->repository->create($data);
@@ -135,6 +135,7 @@ class PageRepositoryTest extends TestCase
 
         $pageMock = Mockery::mock();
         $pageMock->slug = 'test-page';
+        $pageMock->locale = 'en';
         $pageMock->shouldReceive('update')
             ->once()
             ->with($data);
@@ -179,6 +180,8 @@ class PageRepositoryTest extends TestCase
             ->andReturn(true);
         $pageMock->shouldReceive('getKey')->andReturn($id);
         $pageMock->slug = 'test-page';
+        $pageMock->locale = 'en';
+        $pageMock->shouldReceive('getAttribute')->with('locales')->andReturn([]);
 
         $this->modelMock->shouldReceive('find')
             ->once()

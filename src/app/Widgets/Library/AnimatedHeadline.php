@@ -18,9 +18,9 @@ class AnimatedHeadline extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('before')->maxLength(200)->label('Before text')
-            ->strings('rotating')->required()->min(1)->label('Rotating words')
-            ->string('after')->maxLength(200)->label('After text')
+            ->string('before')->translatable()->maxLength(200)->label('Before text')
+            ->strings('rotating')->translatable()->required()->min(1)->label('Rotating words')
+            ->string('after')->translatable()->maxLength(200)->label('After text')
             ->enum('animation', ['typing', 'fade', 'slide'])->default('typing')->label('Animation')
             ->enum('tag', ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'span'])->default('h2')->label('HTML tag');
     }

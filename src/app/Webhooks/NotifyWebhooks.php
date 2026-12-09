@@ -20,7 +20,9 @@ use Illuminate\Contracts\Bus\Dispatcher as Bus;
  * without endpoints and a secret.
  *
  * Body: {event, site, locale, slug, revision_id, design_version}, plus
- * old_slug on page.slug_changed.
+ * old_slug on page.slug_changed. locale is 'default' for the page's own
+ * language (its pointer is the slug alone) and the BCP 47 tag of a
+ * language version (ADR 22).
  */
 class NotifyWebhooks
 {
@@ -40,7 +42,7 @@ class NotifyWebhooks
         $this->send([
             'event' => self::EVENTS[$event::class],
             'site' => CacheKey::DEFAULT,
-            'locale' => CacheKey::DEFAULT,
+            'locale' => $event->translation ? (string) $event->locale : CacheKey::DEFAULT,
             'slug' => $event->slug,
             'revision_id' => $event->revisionId,
             'design_version' => $this->design->current(),
@@ -64,7 +66,7 @@ class NotifyWebhooks
         $this->send([
             'event' => 'page.slug_changed',
             'site' => CacheKey::DEFAULT,
-            'locale' => CacheKey::DEFAULT,
+            'locale' => $event->translation ? (string) $event->locale : CacheKey::DEFAULT,
             'slug' => $event->newSlug,
             'old_slug' => $event->oldSlug,
             'revision_id' => null,

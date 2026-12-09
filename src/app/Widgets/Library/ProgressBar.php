@@ -18,9 +18,9 @@ class ProgressBar extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('title')->maxLength(200)->label('Title')
+            ->string('title')->translatable()->maxLength(200)->label('Title')
             ->integer('percent')->required()->min(0)->max(100)->label('Percentage')
-            ->string('inner_text')->maxLength(120)->label('Inner text')
+            ->string('inner_text')->translatable()->maxLength(120)->label('Inner text')
             ->enum('type', ['info', 'success', 'warning', 'danger'])->default('info')->label('Type')
             ->boolean('show_percent')->default(true)->label('Show percentage');
     }

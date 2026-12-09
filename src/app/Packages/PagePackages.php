@@ -3,6 +3,7 @@ namespace Andmarruda\Lpb\Packages;
 
 use Andmarruda\Lpb\Contracts\MediaPartRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaRepositoryInterface;
+use Andmarruda\Lpb\Contracts\PageLocaleRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
 use Andmarruda\Lpb\Contracts\RevisionRepositoryInterface;
@@ -10,7 +11,11 @@ use Andmarruda\Lpb\Contracts\TemplateRepositoryInterface;
 use Andmarruda\Lpb\Events\PagePackageImported;
 use Andmarruda\Lpb\Events\PagePublished;
 use Andmarruda\Lpb\Exceptions\PagePackageException;
+use Andmarruda\Lpb\Exceptions\InvalidValueException;
 use Andmarruda\Lpb\Exceptions\RecordNotFoundException;
+use Andmarruda\Lpb\Locales\Locale;
+use Andmarruda\Lpb\Locales\PageLocales;
+use Andmarruda\Lpb\Locales\Translations;
 use Andmarruda\Lpb\Media\MediaStorage;
 use Andmarruda\Lpb\Models\Sql\Page as SqlPage;
 use Andmarruda\Lpb\Support\Ulid;
@@ -21,6 +26,7 @@ use Andmarruda\Lpb\ValueObjects\SEO;
 use Andmarruda\Lpb\ValueObjects\Slug;
 use Andmarruda\Lpb\Widgets\WidgetRegistry;
 use Composer\InstalledVersions;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Carbon;
 use Throwable;
@@ -33,6 +39,9 @@ use ZipArchive;
  *
  *     $file = Lpb::packages()->export($pageId, new ExportOptions(), '/tmp/bella.zip');
  *     $page = Lpb::packages()->import($file, new ImportOptions(slug: 'bella-copy'));
+ *
+ * Language versions (ADR 22) travel as locales/<locale>.json, with their
+ * translations (node ids rewritten with the tree's) and published revision.
  *
  * Media references in widget configs become package keys (m1, m2, ...) on
  * export and new media ids on import. A reference outside a field marked
@@ -53,6 +62,7 @@ class PagePackages
         private TemplateRepositoryInterface $templates,
         private WidgetRegistry $widgets,
         private Dispatcher $events,
+        private ?PageLocaleRepositoryInterface $locales = null,
     ) {
     }
 
@@ -93,6 +103,11 @@ class PagePackages
         foreach ($history as $index => $revision) {
             $history[$index] = $this->exportRevision($revision, PackageLayout::revisionFile($index + 1), $export);
         }
+        $locales = [];
+        foreach ($this->localeRepository()?->forPage($pageId) ?? [] as $row) {
+            $file = PackageLayout::localeFile($row['locale']);
+            $locales[$file] = $this->exportLocale($page, $row, $file, $options, $export);
+        }
 
         $writer = new PackageWriter(PackageFile::at($path ?? self::temporaryPath((string) $page['slug'])));
         try {
@@ -100,6 +115,7 @@ class PagePackages
                 'id' => $pageId,
                 'title' => $page['title'],
                 'slug' => $page['slug'],
+                'locale' => Locale::of($page),
                 'status' => self::status($page)->value,
                 'seo' => self::plain($tree['page']['seo'] ?? null),
                 'metatags' => $tree['page']['metatags'] ?? [],
@@ -112,6 +128,9 @@ class PagePackages
             }
             foreach ($history as $index => $revision) {
                 $writer->json(PackageLayout::revisionFile($index + 1), $revision);
+            }
+            foreach ($locales as $file => $locale) {
+                $writer->json($file, $locale);
             }
 
             $media = [];
@@ -127,7 +146,7 @@ class PagePackages
                 'page' => ['slug' => $page['slug'], 'tree_version' => (int) $tree['tree_version']],
                 'widgets' => $export->widgets,
                 'media' => $media,
-            ]);
+            ] + ($locales === [] ? [] : ['locales' => array_column(array_values($locales), 'locale')]));
         } catch (Throwable $e) {
             $writer->abort();
             throw $e;
@@ -173,9 +192,16 @@ class PagePackages
         usort($revisions, fn (array $a, array $b) => strcmp((string) ($a['created_at'] ?? ''), (string) ($b['created_at'] ?? '')));
 
         $slug = Slug::from($options->slug ?? (string) ($source['slug'] ?? ''))->value();
-        if ($this->pages->findBySlug($slug)) {
+        $ownLocale = Locale::isValid($source['locale'] ?? null) ? Locale::normalize($source['locale']) : Locale::default();
+        try {
+            if ($this->pages->findBySlug($slug, $ownLocale)) {
+                throw new InvalidValueException("Slug '{$slug}' is taken.");
+            }
+            $this->localeService()?->assertSlugFree($ownLocale, $slug);
+        } catch (InvalidValueException) {
             throw new PagePackageException("Slug '{$slug}' is taken; import with another slug.");
         }
+        $locales = $this->readLocales($reader, $ownLocale, $options);
         $pageId = null;
         if ($options->keepIds) {
             $pageId = (string) ($source['id'] ?? '');
@@ -193,6 +219,14 @@ class PagePackages
                 $revisions[$index]['id'] = null;
                 $revisions[$index]['created_at'] = null;
             }
+            foreach ($locales as $index => $locale) {
+                $locales[$index]['translations'] = Translations::renumber($locale['translations'], $nodes);
+                if ($locale['published'] !== null) {
+                    $locales[$index]['published']['payload']['blocks'] = self::renumber($locale['published']['payload']['blocks'], $nodes);
+                    $locales[$index]['published']['id'] = null;
+                    $locales[$index]['published']['created_at'] = null;
+                }
+            }
         }
         // Fail before any file is written
         TreeValidator::make()->validate(['blocks' => $working]);
@@ -209,9 +243,15 @@ class PagePackages
             foreach ($revisions as $index => $revision) {
                 $revisions[$index]['payload']['blocks'] = $this->rewriteImport($revision['payload']['blocks'], $media, $revision['file']);
             }
+            foreach ($locales as $index => $locale) {
+                $locales[$index]['translations'] = $this->rewriteTranslations($locale['translations'], $media, $locale['file']);
+                if ($locale['published'] !== null) {
+                    $locales[$index]['published']['payload']['blocks'] = $this->rewriteImport($locale['published']['payload']['blocks'], $media, $locale['file']);
+                }
+            }
 
-            $store = function () use ($source, $slug, $pageId, $working, $revisions, $published, $media, $options, &$pageCreated) {
-                $page = $this->pages->create(array_filter(['id' => $pageId, 'title' => (string) ($source['title'] ?? $slug), 'slug' => $slug], fn ($value) => $value !== null));
+            $store = function () use ($source, $slug, $ownLocale, $pageId, $working, $revisions, $published, $locales, $media, $options, &$pageCreated) {
+                $page = $this->pages->create(array_filter(['id' => $pageId, 'title' => (string) ($source['title'] ?? $slug), 'slug' => $slug, 'locale' => $ownLocale], fn ($value) => $value !== null));
                 $pageCreated = $id = (string) $page['id'];
                 $template = $this->attachTemplate($source['template'] ?? null, $id);
 
@@ -248,6 +288,7 @@ class PagePackages
                 if ($published !== null && $servedId !== null) {
                     $this->pages->setPublication($id, PublishState::Published, $servedId);
                 }
+                $this->storeLocales($id, $slug, $template, $locales);
                 if (is_int($source['tree_version'] ?? null) && $source['tree_version'] > 0) {
                     $this->pages->setTreeVersion($id, $source['tree_version']);
                 }
@@ -266,7 +307,12 @@ class PagePackages
         }
 
         if (!empty($page['published_revision_id'])) {
-            $this->events->dispatch(new PagePublished((string) $page['id'], (string) $page['slug'], (string) $page['published_revision_id']));
+            $this->events->dispatch(new PagePublished((string) $page['id'], (string) $page['slug'], (string) $page['published_revision_id'], null, Locale::of($page)));
+        }
+        foreach ($this->localeRepository()?->forPage((string) $page['id']) ?? [] as $row) {
+            if ($row['status'] === PublishState::Published->value && !empty($row['published_revision_id'])) {
+                $this->events->dispatch(new PagePublished((string) $page['id'], $row['slug'], (string) $row['published_revision_id'], null, $row['locale'], true));
+            }
         }
         $this->events->dispatch(new PagePackageImported($page, $manifest));
         return $page;
@@ -489,6 +535,167 @@ class PagePackages
             $blocks[$index] = $block;
         }
         return $blocks;
+    }
+
+    /**
+     * A language version for locales/<locale>.json: its fields,
+     * translations (media references as package keys) and, unless working
+     * only, its published revision.
+     */
+    private function exportLocale(array $page, array $row, string $file, ExportOptions $options, ExportState $export): array
+    {
+        $translations = [];
+        foreach ($row['translations'] as $key => $entry) {
+            $value = MediaReferences::rewrite($entry['value'], fn (array $reference) => ['$media' => $this->mediaKey($reference['$media'], "translation {$key} in {$file}", $export)]
+                + (isset($reference['part']) ? ['part' => $reference['part']] : []));
+            $translations[] = ['key' => (string) $key, 'value' => $value, 'source' => $entry['source']];
+        }
+
+        $published = null;
+        if (!$options->workingOnly && $row['status'] === PublishState::Published->value && !empty($row['published_revision_id'])
+            && self::status($page) !== PublishState::Archived) {
+            $revision = $this->revisions->findFor(self::TYPE, (string) $page['id'], (string) $row['published_revision_id']);
+            $published = $revision === null ? null : $this->exportRevision($revision, $file, $export);
+        }
+
+        return [
+            'locale' => $row['locale'],
+            'slug' => $row['slug'],
+            'title' => $row['title'],
+            'seo' => $row['seo'],
+            'missing_policy' => $row['missing_policy'],
+            'status' => $published === null ? PublishState::Draft->value : PublishState::Published->value,
+            'translations_version' => $row['translations_version'],
+            'published_translations_version' => $published === null ? null : $row['published_translations_version'],
+            'translations' => $translations,
+            'published' => $published,
+        ];
+    }
+
+    /**
+     * The language versions of a package (ADR 22); a package without
+     * locales/ has none.
+     *
+     * @return array<int, array{file: string, locale: string, fields: array, translations: array, published: array|null, in_sync: bool}>
+     */
+    private function readLocales(PackageReader $reader, string $ownLocale, ImportOptions $options): array
+    {
+        $slugs = [];
+        foreach ($options->localeSlugs as $locale => $slug) {
+            $slugs[Locale::isValid($locale) ? Locale::normalize($locale) : (string) $locale] = (string) $slug;
+        }
+        $locales = [];
+        foreach ($reader->names(PackageLayout::LOCALES) as $file) {
+            $data = $reader->json($file);
+            if (!Locale::isValid($data['locale'] ?? null)) {
+                throw new PagePackageException("{$file} has no valid locale.");
+            }
+            $locale = Locale::normalize($data['locale']);
+            if ($locale === $ownLocale) {
+                throw new PagePackageException("{$file} is the page's own language.");
+            }
+            try {
+                $slug = Slug::from((string) ($slugs[$locale] ?? $data['slug'] ?? ''))->value();
+                $this->localeService()?->assertSlugFree($locale, $slug);
+            } catch (InvalidValueException $e) {
+                throw new PagePackageException("{$file}: {$e->getMessage()} Import with another slug for '{$locale}'.");
+            }
+
+            $translations = [];
+            foreach ((array) ($data['translations'] ?? []) as $entry) {
+                $key = Translations::normalizeKey($entry['key'] ?? null);
+                if ($key === null || !is_array($entry) || !array_key_exists('value', $entry)) {
+                    throw new PagePackageException("{$file} has an invalid translation.");
+                }
+                $translations[$key] = ['value' => $entry['value'], 'source' => (string) ($entry['source'] ?? '')];
+            }
+
+            $published = null;
+            if (!$options->draft && is_array($data['published'] ?? null)) {
+                $published = $this->revisionFrom($data['published'], $file, true);
+            }
+
+            $locales[] = [
+                'file' => $file,
+                'locale' => $locale,
+                'fields' => [
+                    'slug' => $slug,
+                    'title' => is_string($data['title'] ?? null) ? $data['title'] : null,
+                    'seo' => is_array($data['seo'] ?? null) && $data['seo'] !== [] ? SEO::fromArray($data['seo'])->toArray() : null,
+                    'missing_policy' => in_array($data['missing_policy'] ?? null, PageLocales::POLICIES, true) ? $data['missing_policy'] : 'fallback',
+                ],
+                'translations' => $translations,
+                'published' => $published,
+                'in_sync' => ($data['published_translations_version'] ?? null) === ($data['translations_version'] ?? null),
+            ];
+        }
+        return $locales;
+    }
+
+    /**
+     * Package keys back to media ids in translation values.
+     */
+    private function rewriteTranslations(array $translations, array $media, string $file): array
+    {
+        foreach ($translations as $key => $entry) {
+            $translations[$key]['value'] = MediaReferences::rewrite($entry['value'], function (array $reference) use ($media, $key, $file) {
+                $mediaKey = $reference['$media'];
+                if (!is_string($mediaKey) || !isset($media[$mediaKey])) {
+                    throw new PagePackageException("Unknown media key " . json_encode($mediaKey) . " in translation {$key} in {$file}.");
+                }
+                return ['$media' => $media[$mediaKey]['id']] + (isset($reference['part']) ? ['part' => $reference['part']] : []);
+            });
+        }
+        return $translations;
+    }
+
+    /**
+     * Write the language versions of an imported page, with their
+     * published revisions.
+     */
+    private function storeLocales(string $pageId, string $slug, ?array $template, array $locales): void
+    {
+        $repository = $this->localeRepository();
+        if ($repository === null || $locales === []) {
+            return;
+        }
+        foreach ($locales as $locale) {
+            $repository->save($pageId, $locale['locale'], $locale['fields']);
+            $row = $repository->saveTranslations($pageId, $locale['locale'], $locale['translations'], 0);
+            if ($locale['published'] === null) {
+                continue;
+            }
+
+            $payload = $locale['published']['payload'];
+            $payload['blocks'] = TreeValidator::make()->validate(['blocks' => $payload['blocks']]);
+            $payload['page'] = array_merge((array) ($payload['page'] ?? []), ['id' => $pageId, 'slug' => $locale['fields']['slug']]);
+            $payload['template'] = $template;
+            $payload['locale'] = $locale['locale'];
+            $payload['dir'] = Locale::dir($locale['locale']);
+            $stored = $this->revisions->insert(self::TYPE, $pageId, [
+                'id' => $locale['published']['id'],
+                'locale' => $locale['locale'],
+                'payload' => $payload,
+                'tree_version' => $locale['published']['tree_version'],
+                'created_by' => $locale['published']['created_by'],
+                'created_at' => $locale['published']['created_at'],
+            ]);
+            $repository->setPublication($pageId, $locale['locale'], PublishState::Published, (string) $stored['id'], $locale['published']['tree_version'],
+                $locale['in_sync'] ? $row['translations_version'] : $row['translations_version'] - 1);
+        }
+    }
+
+    private function localeRepository(): ?PageLocaleRepositoryInterface
+    {
+        if ($this->locales === null && Container::getInstance()->bound(PageLocaleRepositoryInterface::class)) {
+            $this->locales = Container::getInstance()->make(PageLocaleRepositoryInterface::class);
+        }
+        return $this->locales;
+    }
+
+    private function localeService(): ?PageLocales
+    {
+        return $this->localeRepository() === null ? null : Container::getInstance()->make(PageLocales::class);
     }
 
     private function attachTemplate(mixed $slug, string $pageId): ?array

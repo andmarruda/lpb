@@ -19,7 +19,7 @@ class Hotspot extends WidgetDefinition
     {
         return $s
             ->media('image')->required()->label('Image')
-            ->array('spots', fn (Schema $i) => $i->number('x')->required()->min(0)->max(100)->number('y')->required()->min(0)->max(100)->string('label')->maxLength(120)->string('content')->maxLength(1000))->required()->label('Hotspots');
+            ->array('spots', fn (Schema $i) => $i->number('x')->required()->min(0)->max(100)->number('y')->required()->min(0)->max(100)->string('label')->translatable()->maxLength(120)->string('content')->translatable()->maxLength(1000))->required()->label('Hotspots');
     }
 
     public function example(): array

@@ -85,7 +85,7 @@ class {$class} extends WidgetDefinition
     public function schema(Schema \$s): Schema
     {
         return \$s
-            ->string('title')->label('Title')->maxLength(120);
+            ->string('title')->label('Title')->maxLength(120)->translatable();
     }
 }
 

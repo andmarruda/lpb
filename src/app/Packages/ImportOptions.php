@@ -17,6 +17,7 @@ final class ImportOptions
      * @param bool $draft Import unpublished, even when the package has a published revision
      * @param bool $reuseMedia Use a media record already on the target disk with the same sha256
      * @param Closure(array $page, array $media): void|null $beforeStoreHook Runs inside the import, see beforeStore()
+     * @param array<string, string> $localeSlugs New slugs of language versions by locale (ADR 22); without one, a taken slug fails the import
      */
     public function __construct(
         public readonly ?string $slug = null,
@@ -24,6 +25,7 @@ final class ImportOptions
         public readonly bool $draft = false,
         public readonly bool $reuseMedia = false,
         public readonly ?Closure $beforeStoreHook = null,
+        public readonly array $localeSlugs = [],
     ) {
     }
 
@@ -36,6 +38,6 @@ final class ImportOptions
      */
     public function beforeStore(callable $hook): self
     {
-        return new self($this->slug, $this->keepIds, $this->draft, $this->reuseMedia, Closure::fromCallable($hook));
+        return new self($this->slug, $this->keepIds, $this->draft, $this->reuseMedia, Closure::fromCallable($hook), $this->localeSlugs);
     }
 }

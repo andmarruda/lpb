@@ -4,6 +4,7 @@ namespace Andmarruda\Lpb\Repositories\Mongo;
 
 use Andmarruda\Lpb\Models\Mongo\Page;
 use Andmarruda\Lpb\Models\Mongo\Template;
+use Andmarruda\Lpb\Locales\Locale;
 use Andmarruda\Lpb\Repositories\BaseRepository;
 use Andmarruda\Lpb\Repositories\Concerns\ManagesPageState;
 use Andmarruda\Lpb\Tree\FlatTree;
@@ -32,14 +33,19 @@ class PageRepository extends BaseRepository implements PageRepositoryInterface
     }
 
     /**
-     * Find a page by its slug.
+     * Find a page by its slug, in a language or in any (ADR 22).
      *
      * @param string $slug The page slug
+     * @param string|null $locale The page's own language; null for any
      * @return array|null The page data as array or null if not found
      */
-    public function findBySlug(string $slug): ?array
+    public function findBySlug(string $slug, ?string $locale = null): ?array
     {
-        $page = $this->model->bySlug($slug)->first();
+        $query = $this->model->bySlug($slug);
+        if ($locale !== null) {
+            $query->where('locale', Locale::normalize($locale));
+        }
+        $page = $query->first();
         return $page ? $page->toArray() : null;
     }
 
@@ -148,6 +154,15 @@ class PageRepository extends BaseRepository implements PageRepositoryInterface
         return $page?->getMetatag($name);
     }
 
+
+    protected function localeSlugs($page): array
+    {
+        $slugs = [];
+        foreach ((array) ($page->getAttribute('locales') ?? []) as $row) {
+            $slugs[(string) $row['locale']] = (string) $row['slug'];
+        }
+        return $slugs;
+    }
 
     /**
      * Replace raw embedded blocks with blocks shaped like the SQL output.

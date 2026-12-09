@@ -15,6 +15,11 @@ namespace Andmarruda\Lpb\Contracts;
  *
  * Disallowed operations throw InvalidStateTransitionException; a missing
  * page or a revision of another page throws InvalidRelationException.
+ *
+ * These operations concern the page's own language. Its other language
+ * versions (ADR 22) are published one by one with
+ * Andmarruda\Lpb\Locales\PageLocales; archive also stops serving them,
+ * and rollback and restoreToDraft refuse their revisions.
  */
 interface PublishingServiceInterface
 {
@@ -51,7 +56,7 @@ interface PublishingServiceInterface
      * Retained revisions of a page, newest first, without payloads.
      *
      * @param string $pageId
-     * @return array<int, array{id: string, tree_version: int, created_by: string|null, created_at: mixed, is_published: bool}>
+     * @return array<int, array{id: string, tree_version: int, locale: string|null, created_by: string|null, created_at: mixed, is_published: bool}>
      */
     public function revisions(string $pageId): array;
 }

@@ -74,7 +74,7 @@ class SchemaTest extends TestCase
         $this->assertSame(['$media'], $properties['image']['required']);
         $this->assertSame('link', $properties['cta']['x-lpb-type']);
         $this->assertSame(['url'], $properties['cta']['required']);
-        $this->assertSame(['type' => 'string', 'x-lpb-type' => 'richText'], $properties['body']);
+        $this->assertSame(['type' => 'string', 'x-lpb-type' => 'richText', 'x-lpb-translatable' => true], $properties['body']);
     }
 
     /**
@@ -103,5 +103,34 @@ class SchemaTest extends TestCase
 
         $this->expectException(InvalidValueException::class);
         Schema::make()->string('$media');
+    }
+
+    /**
+     * Test translatable() marks strings, lists and media, a link's label only, and false marks non-text (ADR 22)
+     */
+    public function test_translatable_marks(): void
+    {
+        $properties = Schema::make()
+            ->string('title')->translatable()->maxLength(40)
+            ->strings('tags')->translatable()
+            ->media('banner')->translatable()
+            ->link('cta')->translatable()
+            ->string('icon')->translatable(false)
+            ->string('code')
+            ->toArray()['properties'];
+
+        $this->assertTrue($properties['title']['x-lpb-translatable']);
+        $this->assertSame(40, $properties['title']['maxLength']);
+        $this->assertTrue($properties['tags']['x-lpb-translatable']);
+        $this->assertTrue($properties['banner']['x-lpb-translatable']);
+        $this->assertTrue($properties['banner']['x-lpb-media']);
+        $this->assertArrayNotHasKey('x-lpb-translatable', $properties['cta']);
+        $this->assertTrue($properties['cta']['properties']['label']['x-lpb-translatable']);
+        $this->assertArrayNotHasKey('x-lpb-translatable', $properties['cta']['properties']['url']);
+        $this->assertFalse($properties['icon']['x-lpb-translatable']);
+        $this->assertArrayNotHasKey('x-lpb-translatable', $properties['code']);
+
+        $this->expectException(InvalidValueException::class);
+        Schema::make()->translatable();
     }
 }

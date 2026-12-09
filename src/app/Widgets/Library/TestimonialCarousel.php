@@ -18,7 +18,7 @@ class TestimonialCarousel extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('content')->required()->maxLength(2000)->string('name')->maxLength(120)->string('role')->maxLength(120)->media('image')->number('rating')->min(0)->max(5))->required()->label('Testimonials')
+            ->array('items', fn (Schema $i) => $i->string('content')->translatable()->required()->maxLength(2000)->string('name')->translatable(false)->maxLength(120)->string('role')->translatable()->maxLength(120)->media('image')->number('rating')->min(0)->max(5))->required()->label('Testimonials')
             ->integer('per_view')->min(1)->max(4)->default(1)->label('Per view')
             ->boolean('autoplay')->default(true)->label('Autoplay')
             ->integer('interval')->min(1000)->max(60000)->default(6000)->label('Interval (ms)');

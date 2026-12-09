@@ -5,6 +5,7 @@ namespace Andmarruda\Lpb\Repositories\Concerns;
 use Andmarruda\Lpb\Events\PageDeleted;
 use Andmarruda\Lpb\Events\PageSlugChanged;
 use Andmarruda\Lpb\Exceptions\InvalidValueException;
+use Andmarruda\Lpb\Locales\Locale;
 use Andmarruda\Lpb\ValueObjects\PublishState;
 use Andmarruda\Lpb\ValueObjects\SEO;
 use Illuminate\Container\Container;
@@ -19,7 +20,8 @@ use Illuminate\Container\Container;
 trait ManagesPageState
 {
     /**
-     * Create a page; pages start as drafts.
+     * Create a page; pages start as drafts, in the configured default
+     * locale unless the data gives one (ADR 22).
      *
      * @param array $data The page data; an "id" is kept (page packages, ADR 21)
      * @return array The created page as array
@@ -31,6 +33,7 @@ trait ManagesPageState
         if (($status instanceof PublishState ? $status : PublishState::tryFrom((string) $status)) !== PublishState::Draft) {
             throw new InvalidValueException('Pages are created as drafts; publish them through the publishing service.');
         }
+        $data['locale'] = isset($data['locale']) ? Locale::normalize((string) $data['locale']) : Locale::default();
 
         if (!isset($data['id'])) {
             return parent::create($data);
@@ -72,11 +75,12 @@ trait ManagesPageState
         }
 
         $oldSlug = $page->slug;
+        $oldLocale = Locale::of(['locale' => $page->locale]);
         $page->update($data);
         $this->bumpTreeVersion($id);
 
-        if ($page->slug !== $oldSlug) {
-            $this->dispatchEvent(new PageSlugChanged((string) $page->getKey(), $oldSlug, $page->slug));
+        if ($page->slug !== $oldSlug || Locale::of(['locale' => $page->locale]) !== $oldLocale) {
+            $this->dispatchEvent(new PageSlugChanged((string) $page->getKey(), $oldSlug, $page->slug, $oldLocale));
         }
 
         return $page->fresh()->toArray();
@@ -91,13 +95,35 @@ trait ManagesPageState
     public function delete(string|int $id): bool
     {
         $page = $this->model->find($id);
-        if (!$page || !$page->delete()) {
+        if (!$page) {
+            return false;
+        }
+        $localeSlugs = $this->localeSlugs($page);
+        if (!$this->deleteRecord($page)) {
             return false;
         }
 
-        $this->dispatchEvent(new PageDeleted((string) $page->getKey(), (string) $page->slug));
+        $this->dispatchEvent(new PageDeleted((string) $page->getKey(), (string) $page->slug, Locale::of(['locale' => $page->locale]), $localeSlugs));
         return true;
     }
+
+    /**
+     * Delete a page record (drivers may remove dependent rows first).
+     *
+     * @param mixed $page
+     */
+    protected function deleteRecord($page): bool
+    {
+        return (bool) $page->delete();
+    }
+
+    /**
+     * Slugs of a page's language versions by locale (ADR 22).
+     *
+     * @param \Illuminate\Database\Eloquent\Model $page
+     * @return array<string, string>
+     */
+    abstract protected function localeSlugs($page): array;
 
     /**
      * Set the status and the served revision; used by the publishing service.

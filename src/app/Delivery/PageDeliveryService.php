@@ -1,10 +1,14 @@
 <?php
 namespace Andmarruda\Lpb\Delivery;
 
+use Andmarruda\Lpb\Contracts\PageLocaleRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
 use Andmarruda\Lpb\Contracts\RevisionRepositoryInterface;
+use Andmarruda\Lpb\Locales\Locale;
+use Andmarruda\Lpb\Locales\Translations;
 use Andmarruda\Lpb\Tree\PageTree;
+use Andmarruda\Lpb\Widgets\WidgetRegistry;
 use Andmarruda\Lpb\ValueObjects\CacheKey;
 use Andmarruda\Lpb\ValueObjects\PublishState;
 
@@ -15,6 +19,12 @@ use Andmarruda\Lpb\ValueObjects\PublishState;
  * lpb:pointer:{site}:{locale}:{slug} to the served revision, kept up to date
  * by the publishing events, and an immutable content entry
  * lpb:content:{revisionId}:{designVersion}. Nothing else is invalidated.
+ *
+ * Language versions (ADR 22): a payload carries locale and dir, and
+ * alternates, the URLs of the page's published languages (x-default
+ * included) when it has more than one. Alternates change when another
+ * language is published, so they are added after the content entry, from
+ * a short lpb:locales:{site}:{pageId} entry the publishing events forget.
  */
 class PageDeliveryService
 {
@@ -25,42 +35,96 @@ class PageDeliveryService
         private DesignVersion $design,
         private DeliveryCache $cache,
         private ReferenceResolver $references,
+        private PageLocaleRepositoryInterface $locales,
+        private LocaleUrls $urls,
     ) {
     }
 
     /**
      * The published payload of a page, or null when it is not served.
      *
+     * With a locale (ADR 22), the slug is looked up in that language: the
+     * page whose own language it is, or a published language version.
+     * Without (CacheKey::DEFAULT), any page with the slug, a page in the
+     * default locale first.
+     *
      * @param string $slug
-     * @param string $locale
+     * @param string $locale A BCP 47 tag, or CacheKey::DEFAULT
      * @param string $site
      * @return array|null
      */
     public function published(string $slug, string $locale = CacheKey::DEFAULT, string $site = CacheKey::DEFAULT): ?array
     {
+        if ($locale !== CacheKey::DEFAULT) {
+            if (!Locale::isValid($locale)) {
+                return null;
+            }
+            $locale = Locale::normalize($locale);
+        }
+
         $pointer = $this->pointer($slug, $locale, $site);
         if ($pointer === null) {
             return null;
         }
 
         $designVersion = $this->design->current();
-        return $this->cache->remember(
+        $payload = $this->cache->remember(
             CacheKey::content($pointer['revision_id'], $designVersion)->toString(),
             $this->cache->contentTtl(),
             fn () => $this->build($pointer, $designVersion),
         );
+        if ($payload === null) {
+            return null;
+        }
+
+        $payload['alternates'] = $this->alternates($pointer['page_id'], $site);
+        return $payload;
     }
 
     /**
-     * The working tree of a page as a payload, never cached.
+     * The published payload of a page in a language (ADR 22), or null.
+     *
+     * @param string $slug The slug in that language
+     * @param string|null $locale A BCP 47 tag; null looks the slug up in any language
+     * @return array|null
+     */
+    public function find(string $slug, ?string $locale = null): ?array
+    {
+        return $this->published($slug, $locale ?? CacheKey::DEFAULT);
+    }
+
+    /**
+     * The working tree of a page as a payload, never cached. With the
+     * locale of one of its language versions, the translations are
+     * applied (a missing one shows the default text).
      *
      * @param string $pageId
-     * @return array|null Null if the page does not exist
+     * @param string|null $locale
+     * @return array|null Null if the page (or the language version) does not exist
      */
-    public function preview(string $pageId): ?array
+    public function preview(string $pageId, ?string $locale = null): ?array
     {
         $tree = $this->trees->getWorkingTree($pageId);
-        return $tree === null ? null : $this->draft($tree);
+        if ($tree === null) {
+            return null;
+        }
+
+        $page = $this->pages->find($pageId) ?? [];
+        $own = Locale::of($page);
+        $locale = $locale !== null && Locale::isValid($locale) ? Locale::normalize($locale) : $own;
+        if ($locale !== $own) {
+            $row = $this->locales->find($pageId, $locale);
+            if ($row === null) {
+                return null;
+            }
+            $tree['blocks'] = Translations::apply($tree['blocks'], Translations::values($row['translations']), app(WidgetRegistry::class))['blocks'];
+            $tree['page']['slug'] = $row['slug'];
+            $tree['page']['title'] = $row['title'] ?? $tree['page']['title'];
+            $tree['page']['seo'] = $row['seo'] ?? ($tree['page']['seo'] ?? null);
+        }
+        $tree['locale'] = $locale;
+        $tree['dir'] = Locale::dir($locale);
+        return $this->draft($tree);
     }
 
     /**
@@ -85,6 +149,42 @@ class PageDeliveryService
     }
 
     /**
+     * Forget the published languages of a page, after any publishing event.
+     */
+    public function forgetLocales(string $pageId, string $site = CacheKey::DEFAULT): void
+    {
+        $this->cache->forget(CacheKey::locales($pageId, $site)->toString());
+    }
+
+    /**
+     * hreflang alternates of a page: each published language with its URL,
+     * plus x-default (the page's own language); empty when fewer than two
+     * languages are published.
+     *
+     * @return array<int, array{locale: string, url: string}>
+     */
+    public function alternates(string $pageId, string $site = CacheKey::DEFAULT): array
+    {
+        $published = $this->cache->remember(CacheKey::locales($pageId, $site)->toString(), $this->cache->pointerTtl(), fn () => $this->publishedLocales($pageId));
+        if (count($published['versions']) < 2) {
+            return [];
+        }
+
+        $alternates = [];
+        foreach ($published['versions'] as $version) {
+            $url = $this->urls->url($published['page'], $version['locale'], $version['slug']);
+            $alternates[] = ['locale' => $version['locale'], 'url' => $url];
+            if ($version['own']) {
+                $default = ['locale' => 'x-default', 'url' => $url];
+            }
+        }
+        if (isset($default)) {
+            $alternates[] = $default;
+        }
+        return $alternates;
+    }
+
+    /**
      * @return array{page_id: string, revision_id: string}|null
      */
     private function pointer(string $slug, string $locale, string $site): ?array
@@ -95,20 +195,90 @@ class PageDeliveryService
             return $pointer;
         }
 
-        $page = $this->pages->findBySlug($slug);
-        if (!$page || $page['status'] !== PublishState::Published->value || empty($page['published_revision_id'])) {
+        $pointer = $this->resolve($slug, $locale);
+        if ($pointer === null) {
+            return null;
+        }
+        $this->cache->put($key, $pointer, $this->cache->pointerTtl());
+        return $pointer;
+    }
+
+    /**
+     * @return array{page_id: string, revision_id: string}|null
+     */
+    private function resolve(string $slug, string $locale): ?array
+    {
+        $page = $locale === CacheKey::DEFAULT
+            ? ($this->pages->findBySlug($slug, Locale::default()) ?? $this->pages->findBySlug($slug))
+            : $this->pages->findBySlug($slug, $locale);
+        if ($page !== null) {
+            return self::status($page) === PublishState::Published->value && !empty($page['published_revision_id'])
+                ? ['page_id' => (string) $page['id'], 'revision_id' => (string) $page['published_revision_id']]
+                : null;
+        }
+        if ($locale === CacheKey::DEFAULT) {
             return null;
         }
 
-        $pointer = ['page_id' => (string) $page['id'], 'revision_id' => (string) $page['published_revision_id']];
-        $this->cache->put($key, $pointer, $this->cache->pointerTtl());
-        return $pointer;
+        // A language version of a page whose own language is another (ADR 22)
+        $row = $this->locales->findBySlug($locale, $slug);
+        if ($row === null || $row['status'] !== PublishState::Published->value || empty($row['published_revision_id'])) {
+            return null;
+        }
+        $page = $this->pages->find($row['page_id']);
+        if ($page === null || self::status($page) === PublishState::Archived->value) {
+            return null;
+        }
+        return ['page_id' => (string) $row['page_id'], 'revision_id' => (string) $row['published_revision_id']];
+    }
+
+    /**
+     * @return array{page: array, versions: array<int, array{locale: string, slug: string, own: bool}>}
+     */
+    private function publishedLocales(string $pageId): array
+    {
+        $page = $this->pages->find($pageId);
+        if ($page === null) {
+            return ['page' => [], 'versions' => []];
+        }
+
+        $versions = [];
+        $status = self::status($page);
+        if ($status === PublishState::Published->value && !empty($page['published_revision_id'])) {
+            $versions[] = ['locale' => Locale::of($page), 'slug' => (string) $page['slug'], 'own' => true];
+        }
+        if ($status !== PublishState::Archived->value) {
+            foreach ($this->locales->forPage($pageId) as $row) {
+                if ($row['status'] === PublishState::Published->value && !empty($row['published_revision_id'])) {
+                    $versions[] = ['locale' => $row['locale'], 'slug' => $row['slug'], 'own' => false];
+                }
+            }
+        }
+
+        $record = array_intersect_key($page, array_flip(['id', 'title', 'slug', 'template_id', 'status', 'published_revision_id']));
+        return ['page' => ['id' => (string) $page['id'], 'locale' => Locale::of($page)] + $record, 'versions' => $versions];
     }
 
     private function build(array $pointer, int $designVersion): ?array
     {
         $revision = $this->revisions->findFor(PageRepositoryInterface::REVISION_TYPE, $pointer['page_id'], $pointer['revision_id']);
-        return $revision === null ? null : $this->present($revision['payload'], (string) $revision['id'], $designVersion);
+        if ($revision === null) {
+            return null;
+        }
+
+        $payload = $revision['payload'];
+        if (!isset($payload['locale'])) {
+            // Revisions published before ADR 22
+            $payload['locale'] = $revision['locale'] ?? Locale::of($this->pages->find($pointer['page_id']) ?? []);
+            $payload['dir'] = Locale::dir($payload['locale']);
+        }
+        return $this->present($payload, (string) $revision['id'], $designVersion);
+    }
+
+    private static function status(array $page): string
+    {
+        $status = $page['status'] ?? PublishState::Draft->value;
+        return $status instanceof PublishState ? $status->value : (string) $status;
     }
 
     /**

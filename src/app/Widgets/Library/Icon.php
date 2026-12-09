@@ -18,11 +18,11 @@ class Icon extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('icon')->required()->maxLength(60)->label('Icon')->help('A name from the icon set, or an emoji')
+            ->string('icon')->translatable(false)->required()->maxLength(60)->label('Icon')->help('A name from the icon set, or an emoji')
             ->enum('view', ['default', 'stacked', 'framed'])->default('default')->label('View')
             ->enum('shape', ['circle', 'square'])->default('circle')->label('Shape')
             ->integer('size')->min(8)->max(300)->default(48)->label('Size (px)')
-            ->link('link')->label('Link');
+            ->link('link')->translatable()->label('Link');
     }
 
     public function example(): array

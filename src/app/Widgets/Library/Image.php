@@ -19,9 +19,9 @@ class Image extends WidgetDefinition
     {
         return $s
             ->media('image')->required()->label('Image')
-            ->string('alt')->maxLength(300)->label('Alternative text')
-            ->string('caption')->maxLength(500)->label('Caption')
-            ->link('link')->label('Link');
+            ->string('alt')->translatable()->maxLength(300)->label('Alternative text')
+            ->string('caption')->translatable()->maxLength(500)->label('Caption')
+            ->link('link')->translatable()->label('Link');
     }
 
     public function example(): array

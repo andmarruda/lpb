@@ -18,8 +18,8 @@ class TableOfContents extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('title')->maxLength(200)->default('Table of contents')->label('Title')
-            ->strings('headings')->label('Heading levels')->help('e.g. h2, h3')
+            ->string('title')->translatable()->maxLength(200)->default('Table of contents')->label('Title')
+            ->strings('headings')->translatable(false)->label('Heading levels')->help('e.g. h2, h3')
             ->boolean('collapsible')->default(false)->label('Collapsible')
             ->boolean('numbered')->default(false)->label('Numbered');
     }

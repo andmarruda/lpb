@@ -24,6 +24,11 @@ cannot be built because of duplicate data, the command names the index, keeps
 going with the rest and exits with a failure code; remove the duplicates and
 run it again.
 
+Re-running it also upgrades older installs. It drops indexes that are no
+longer used (`uq_pages_slug`, replaced by `uq_pages_locale_slug` in ADR 22)
+and sets `locale` to `laravel-page-builder.default_locale` on pages that have
+none, before it builds the indexes.
+
 The repositories validate input before writing, so the validators mainly
 protect against documents written around them.
 
@@ -31,7 +36,7 @@ protect against documents written around them.
 
 | Collection | Purpose | Unique indexes | Other indexes |
 |---|---|---|---|
-| `lpb_pages` | Pages with the embedded block tree, metatags and SEO | `slug` | `status`, `template_id`, `block_ids` |
+| `lpb_pages` | Pages with the embedded block tree, metatags, SEO and language versions | `locale, slug`; `locales.locale, locales.slug` (partial, ADR 22) | `status`, `template_id`, `block_ids` |
 | `lpb_templates` | Layout templates | `slug` | `status`, `is_default` |
 | `lpb_menus` | Menus with embedded items | `slug` | `location, _id`, `items._id` |
 | `lpb_media` | Records of files already stored on a disk | `disk, path` | `mime_type`, `collection, filename`, `filename` |
@@ -51,12 +56,12 @@ always be present.
 
 | Collection | Required | Constraints |
 |---|---|---|
-| `lpb_pages` | `title`, `slug`, `status` | `slug` matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`; `status` is `draft`, `published` or `archived`; `seo` is a document or null; `tree_version` is a non-negative integer; `block_ids` is a list of strings; `metatags` items need `name` and `content`; root `blocks` need an id, a `type` of `flex` or `grid`, a non-negative `order`, `widgets` and `children`, and their widgets need an id, `widget`, `schema_version` and `order` |
+| `lpb_pages` | `title`, `slug`, `status` | `locale` is a BCP 47 tag such as `en` or `pt-BR`; `locales` items need `locale` and `slug` and may hold `title`, `seo`, `missing_policy` (`fallback` or `block`), `status` (`draft` or `published`), `published_revision_id`, the published tree and translations versions, `translations` and `translations_version`; `slug` matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`; `status` is `draft`, `published` or `archived`; `seo` is a document or null; `tree_version` is a non-negative integer; `block_ids` is a list of strings; `metatags` items need `name` and `content`; root `blocks` need an id, a `type` of `flex` or `grid`, a non-negative `order`, `widgets` and `children`, and their widgets need an id, `widget`, `schema_version` and `order` |
 | `lpb_templates` | `name`, `slug`, `view_path`, `is_default`, `status` | `status` is `active` or `inactive`; `is_default` is a boolean |
 | `lpb_menus` | `name`, `slug`, `location` | `items` need an id, `label`, `url`, `target` (`_self`, `_blank`, `_parent`, `_top`) and a non-negative `order` |
 | `lpb_media` | `disk`, `path`, `filename`, `mime_type`, `size` | `size` is a non-negative integer; `meta` is a document, an empty array or null |
 | `lpb_media_parts` | `media_id`, `name`, `path`, `mime_type`, `size` | `name` is `[a-z0-9-]`, at most 40 characters; `contents` (database disk) is a string or null |
-| `lpb_revisions` | `revisionable_type`, `revisionable_id`, `payload`, `status` | `status` is a publish state; `tree_version` is a non-negative integer |
+| `lpb_revisions` | `revisionable_type`, `revisionable_id`, `payload`, `status` | `status` is a publish state; `tree_version` is a non-negative integer; `locale` is a BCP 47 tag or null (null is the page's own language) |
 | `lpb_global_settings` | `key` | |
 | `lpb_live_sessions` | `page_id`, `starting_tree`, `last_tree`, `last_seq` | trees are documents; `last_seq` is a non-negative integer |
 | `lpb_live_ops` | `session_id`, `seq`, `op` | `seq` is a positive integer; `op` is a document |
@@ -70,6 +75,7 @@ always be present.
 | Page → template | Referenced by `template_id`, with a copy of the template's slug in `template_slug` | Templates are shared by many pages; the copy avoids a lookup when resolving views. The template repository keeps it in sync when a slug changes and clears it when a template is deleted |
 | Menu → items | Embedded in the menu document | A menu renders with a single read |
 | Media | Own collection, referenced by id | Shared across pages and queried on its own |
+| Page → language versions (ADR 22) | Embedded in the page document as `locales`, one item per language, each with its translations as a list of `{key, value, source}` | Translations are small, always belong to one page and are deleted with it. A language is added with `$push`, removed with `$pull` and updated through the positional `locales.$` operator, filtered on its `translations_version` |
 | Revisions | Own collection, referenced by `revisionable_type` + `revisionable_id`; the page's `published_revision_id` points to the served one | Snapshots must not grow the page document |
 
 ### Trees inside a document

@@ -26,7 +26,7 @@ final class Placement
     public static function fields(Schema $p): Schema
     {
         return $p
-            ->string('breakpoint')->maxLength(40)->label('Breakpoint')->help('Leave empty for all sizes.')
+            ->string('breakpoint')->translatable(false)->maxLength(40)->label('Breakpoint')->help('Leave empty for all sizes.')
             ->enum('anchor', self::ANCHORS)->default('center')->label('Anchor')
             ->string('offset_x')->maxLength(12)->pattern(self::LENGTH)->default('0')->label('Offset X')
             ->string('offset_y')->maxLength(12)->pattern(self::LENGTH)->default('0')->label('Offset Y')

@@ -19,7 +19,7 @@ class Alert extends WidgetDefinition
     {
         return $s
             ->enum('type', ['info', 'success', 'warning', 'danger'])->default('info')->label('Type')
-            ->string('title')->required()->maxLength(200)->label('Title')
+            ->string('title')->translatable()->required()->maxLength(200)->label('Title')
             ->richText('description')->label('Description')
             ->boolean('dismissible')->default(false)->label('Dismissible');
     }

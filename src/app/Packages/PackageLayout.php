@@ -11,9 +11,10 @@ use Andmarruda\Lpb\Exceptions\PagePackageException;
  *     revisions/0001.json, ...
  *     media/<key>/file
  *     media/<key>/parts/<name>.<ext>
+ *     locales/<locale>.json (ADR 22)
  *
- * Later additions (e.g. locales/<code>/tree.json) add names here; every
- * file except the manifest is listed in its checksums.
+ * Later additions add names here; every file except the manifest is
+ * listed in its checksums.
  */
 final class PackageLayout
 {
@@ -25,6 +26,7 @@ final class PackageLayout
     public const TREE = 'tree.json';
     public const PUBLISHED = 'published.json';
     public const REVISIONS = 'revisions/';
+    public const LOCALES = 'locales/';
 
     public const MEDIA_KEY_PATTERN = '/^m[1-9][0-9]*$/';
 
@@ -38,6 +40,14 @@ final class PackageLayout
     public static function partFile(string $key, string $name, string $extension): string
     {
         return "media/{$key}/parts/{$name}.{$extension}";
+    }
+
+    /**
+     * A language version: its row, translations and published revision (ADR 22).
+     */
+    public static function localeFile(string $locale): string
+    {
+        return self::LOCALES . $locale . '.json';
     }
 
     public static function revisionFile(int $index): string

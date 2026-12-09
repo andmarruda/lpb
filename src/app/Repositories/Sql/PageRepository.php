@@ -3,6 +3,7 @@
 namespace Andmarruda\Lpb\Repositories\Sql;
 
 use Andmarruda\Lpb\Models\Sql\Page;
+use Andmarruda\Lpb\Locales\Locale;
 use Andmarruda\Lpb\Repositories\BaseRepository;
 use Andmarruda\Lpb\Repositories\Concerns\ManagesPageState;
 use Andmarruda\Lpb\ValueObjects\PublishState;
@@ -30,14 +31,31 @@ class PageRepository extends BaseRepository implements PageRepositoryInterface
     }
 
     /**
-     * Find a page by its slug.
+     * Delete a page record. Its blocks go first, in their own statement: MySQL
+     * refuses the page cascade into lpb_blocks, whose parent key points at itself.
+     *
+     * @param \Illuminate\Database\Eloquent\Model $page
+     */
+    protected function deleteRecord($page): bool
+    {
+        $page->blocks()->delete();
+        return (bool) $page->delete();
+    }
+
+    /**
+     * Find a page by its slug, in a language or in any (ADR 22).
      *
      * @param string $slug The page slug
+     * @param string|null $locale The page's own language; null for any
      * @return array|null The page data as array or null if not found
      */
-    public function findBySlug(string $slug): ?array
+    public function findBySlug(string $slug, ?string $locale = null): ?array
     {
-        $page = $this->model->bySlug($slug)->first();
+        $query = $this->model->bySlug($slug);
+        if ($locale !== null) {
+            $query->where('locale', Locale::normalize($locale));
+        }
+        $page = $query->first();
         return $page ? $page->toArray() : null;
     }
 
@@ -129,6 +147,11 @@ class PageRepository extends BaseRepository implements PageRepositoryInterface
     public function getMetatag(string|int $pageId, string $name): ?string
     {
         return $this->model->find($pageId)?->metatags()->where('name', $name)->value('content');
+    }
+
+    protected function localeSlugs($page): array
+    {
+        return $page->locales()->pluck('slug', 'locale')->all();
     }
 
     /**

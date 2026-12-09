@@ -18,8 +18,8 @@ class VideoPlaylist extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('title')->maxLength(200)->label('Title')
-            ->array('videos', fn (Schema $i) => $i->string('title')->required()->maxLength(200)->enum('source', ['youtube', 'vimeo', 'file'])->required()->url('url')->media('file')->media('thumbnail')->string('duration')->maxLength(20))->required()->min(1)->label('Videos');
+            ->string('title')->translatable()->maxLength(200)->label('Title')
+            ->array('videos', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(200)->enum('source', ['youtube', 'vimeo', 'file'])->required()->url('url')->media('file')->media('thumbnail')->string('duration')->translatable(false)->maxLength(20))->required()->min(1)->label('Videos');
     }
 
     public function example(): array

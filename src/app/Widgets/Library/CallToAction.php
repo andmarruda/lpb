@@ -19,10 +19,10 @@ class CallToAction extends WidgetDefinition
     {
         return $s
             ->media('image')->label('Background image')
-            ->string('title')->required()->maxLength(200)->label('Title')
+            ->string('title')->translatable()->required()->maxLength(200)->label('Title')
             ->richText('description')->label('Description')
-            ->string('button_text')->maxLength(120)->label('Button text')
-            ->link('link')->label('Link')
+            ->string('button_text')->translatable()->maxLength(120)->label('Button text')
+            ->link('link')->translatable()->label('Link')
             ->enum('layout', ['classic', 'cover'])->default('cover')->label('Layout');
     }
 

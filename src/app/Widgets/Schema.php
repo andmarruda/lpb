@@ -19,7 +19,9 @@ use Closure;
  * and description annotations shown by the editor. media, link, url, color
  * and richText fields carry an "x-lpb-type" annotation so editors pick the
  * right control; media fields also carry "x-lpb-media": true, the mark page
- * packages use to find media references (ADR 21).
+ * packages use to find media references (ADR 21). translatable() and
+ * richText fields carry "x-lpb-translatable": true, the mark language
+ * versions use to find the text they translate (ADR 22).
  */
 final class Schema
 {
@@ -198,7 +200,24 @@ final class Schema
      */
     public function richText(string $name): self
     {
-        return $this->field($name, ['type' => 'string', 'x-lpb-type' => 'richText']);
+        return $this->field($name, ['type' => 'string', 'x-lpb-type' => 'richText', 'x-lpb-translatable' => true]);
+    }
+
+    /**
+     * Mark the current field as text that language versions translate
+     * (ADR 22): a string, a list of strings, or a media field for an image
+     * with text drawn in it. On a link, the label is marked, not the URL.
+     * translatable(false) says a string is not text (an icon name, code),
+     * which keeps it out of the language report's warnings.
+     */
+    public function translatable(bool $translatable = true): self
+    {
+        $name = $this->currentField();
+        if (($this->properties[$name]['x-lpb-type'] ?? null) === 'link') {
+            $this->properties[$name]['properties']['label']['x-lpb-translatable'] = $translatable;
+            return $this;
+        }
+        return $this->set('x-lpb-translatable', $translatable);
     }
 
     public function required(): self

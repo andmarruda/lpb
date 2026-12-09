@@ -9,9 +9,12 @@ use Andmarruda\Lpb\Exceptions\InvalidValueException;
  * - content: 'lpb:content:{revisionId}:{designVersion}', immutable, the
  *   canonical payload of a revision under a design version;
  * - pointer: 'lpb:pointer:{site}:{locale}:{slug}', short-lived, the
- *   revision a slug serves.
+ *   revision a slug serves;
+ * - locales: 'lpb:locales:{site}:{pageId}', short-lived, the published
+ *   language versions of a page (ADR 22), for hreflang alternates.
  *
- * site and locale are 'default' until multi-site and localisation exist.
+ * site is 'default' until multi-site exists. locale is 'default' for a
+ * lookup by slug alone, else a BCP 47 tag (ADR 22).
  */
 final readonly class CacheKey
 {
@@ -42,6 +45,11 @@ final readonly class CacheKey
     public static function pointer(string $slug, string $locale = self::DEFAULT, string $site = self::DEFAULT, string $prefix = 'lpb'): self
     {
         return new self([self::prefix($prefix), 'pointer', $site, $locale, $slug]);
+    }
+
+    public static function locales(string $pageId, string $site = self::DEFAULT, string $prefix = 'lpb'): self
+    {
+        return new self([self::prefix($prefix), 'locales', $site, $pageId]);
     }
 
     public function toString(): string

@@ -1,6 +1,7 @@
 {{--
     Server-rendered <head> metadata of a page payload: title, SEO tags,
-    canonical link and the page's metatags. Usage: <x-lpb::head :page="$lpb" />
+    canonical link, hreflang links to the page's published languages
+    (ADR 22) and the page's metatags. Usage: <x-lpb::head :page="$lpb" />
 --}}
 @props(['page'])
 @php
@@ -20,7 +21,13 @@
 <link rel="canonical" href="{{ $seo['canonical'] }}">
 <meta property="og:url" content="{{ $seo['canonical'] }}">
 @endif
+@foreach ($page['alternates'] ?? [] as $alternate)
+<link rel="alternate" hreflang="{{ $alternate['locale'] }}" href="{{ $alternate['url'] }}">
+@endforeach
 <meta property="og:type" content="website">
+@if (!empty($page['locale']))
+<meta property="og:locale" content="{{ str_replace('-', '_', $page['locale']) }}">
+@endif
 <meta property="og:title" content="{{ $ogTitle }}">
 @if ($ogDescription)
 <meta property="og:description" content="{{ $ogDescription }}">

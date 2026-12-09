@@ -23,7 +23,7 @@ class Countdown extends WidgetDefinition
             ->boolean('hours')->default(true)->label('Hours')
             ->boolean('minutes')->default(true)->label('Minutes')
             ->boolean('seconds')->default(true)->label('Seconds')
-            ->string('expired_message')->maxLength(300)->label('Message after the due date');
+            ->string('expired_message')->translatable()->maxLength(300)->label('Message after the due date');
     }
 
     public function example(): array

@@ -15,6 +15,7 @@
             <directory>tests/Unit/ValueObjects</directory>
             <directory>tests/Unit/Casts</directory>
             <directory>tests/Unit/Live</directory>
+            <directory>tests/Unit/Locales</directory>
             <directory>tests/Unit/Media</directory>
             <directory>tests/Unit/Packages</directory>
             <directory>tests/Unit/Tree</directory>

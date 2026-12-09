@@ -1,7 +1,9 @@
 <?php
 namespace Andmarruda\Lpb;
 
+use Andmarruda\Lpb\Delivery\LocaleUrls;
 use Andmarruda\Lpb\Delivery\PageDeliveryService;
+use Andmarruda\Lpb\ValueObjects\CacheKey;
 use Andmarruda\Lpb\Http\Shell;
 use Andmarruda\Lpb\Packages\PagePackages;
 use Illuminate\Container\Container;
@@ -46,17 +48,43 @@ class Lpb
     }
 
     /**
+     * Delivery of published payloads: Lpb::delivery()->find($slug, 'en')
+     * (ADR 22), published() and preview().
+     *
+     * @return PageDeliveryService
+     */
+    public function delivery(): PageDeliveryService
+    {
+        return $this->delivery;
+    }
+
+    /**
+     * Set how the URL of a language version is built, for the hreflang
+     * alternates of the payload and the page shell (ADR 22). Without a
+     * resolver, the page's own language is at /{slug} and the others at
+     * /{locale}/{slug}.
+     *
+     * @param callable(array $page, string $locale, string $slug): string|null $resolver The page record, the version's locale and slug; null restores the default
+     * @return void
+     */
+    public function resolveLocaleUrlUsing(?callable $resolver): void
+    {
+        Container::getInstance()->make(LocaleUrls::class)->resolveUsing($resolver);
+    }
+
+    /**
      * View flow (ADR 12): render the template's shell view with the
      * published payload as $lpb; the frontend mounts the page from the
      * embedded payload.
      *
      * @param string $slug
+     * @param string|null $locale Language of the slug (ADR 22); null for any
      * @return Response
      * @throws NotFoundHttpException When the page is not published
      */
-    public function view(string $slug): Response
+    public function view(string $slug, ?string $locale = null): Response
     {
-        $payload = $this->published($slug);
+        $payload = $this->published($slug, $locale);
         return $this->responses->view($this->shell->viewFor($payload), ['lpb' => $payload]);
     }
 
@@ -66,16 +94,17 @@ class Lpb
      * inertiajs/inertia-laravel.
      *
      * @param string $slug
+     * @param string|null $locale Language of the slug (ADR 22); null for any
      * @return Response
      * @throws NotFoundHttpException When the page is not published
      */
-    public function inertia(string $slug): Response
+    public function inertia(string $slug, ?string $locale = null): Response
     {
         if (!class_exists(\Inertia\Inertia::class)) {
             throw new RuntimeException('Lpb::inertia() requires inertiajs/inertia-laravel.');
         }
 
-        $payload = $this->published($slug);
+        $payload = $this->published($slug, $locale);
         \Inertia\Inertia::setRootView($this->shell->viewFor($payload));
 
         return \Inertia\Inertia::render(config('laravel-page-builder.inertia.component', 'Lpb/Page'), ['page' => $payload])
@@ -83,8 +112,8 @@ class Lpb
             ->toResponse(request());
     }
 
-    private function published(string $slug): array
+    private function published(string $slug, ?string $locale): array
     {
-        return $this->delivery->published($slug) ?? throw new NotFoundHttpException("Page '{$slug}' is not published.");
+        return $this->delivery->published($slug, $locale ?? CacheKey::DEFAULT) ?? throw new NotFoundHttpException("Page '{$slug}' is not published.");
     }
 }

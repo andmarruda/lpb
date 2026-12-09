@@ -18,7 +18,7 @@ class Tabs extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('title')->required()->maxLength(120)->richText('content'))->required()->min(1)->label('Tabs')
+            ->array('items', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(120)->richText('content'))->required()->min(1)->label('Tabs')
             ->enum('orientation', ['horizontal', 'vertical'])->default('horizontal')->label('Orientation')
             ->integer('active')->min(0)->default(0)->label('Initially open tab');
     }

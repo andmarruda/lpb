@@ -18,6 +18,7 @@ class Revision extends Model
     protected $fillable = [
         'revisionable_type',
         'revisionable_id',
+        'locale',
         'payload',
         'status',
         'tree_version',

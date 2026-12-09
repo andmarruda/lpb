@@ -18,7 +18,7 @@ class Map extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('address')->required()->maxLength(500)->label('Address or coordinates')
+            ->string('address')->translatable(false)->required()->maxLength(500)->label('Address or coordinates')
             ->integer('zoom')->min(1)->max(20)->default(14)->label('Zoom')
             ->integer('height')->min(100)->max(1500)->default(300)->label('Height (px)');
     }

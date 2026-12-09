@@ -18,7 +18,7 @@ class Accordion extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('title')->required()->maxLength(200)->richText('content'))->required()->min(1)->label('Items')
+            ->array('items', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(200)->richText('content'))->required()->min(1)->label('Items')
             ->boolean('multiple')->default(false)->label('Allow several open (toggle)')
             ->boolean('first_open')->default(true)->label('Open the first item');
     }

@@ -103,6 +103,47 @@ class InstallMongoCommandTest extends TestCase
     }
 
     /**
+     * Test slugs are unique per language, for pages and their language versions (ADR 22)
+     */
+    public function test_slugs_are_unique_per_language(): void
+    {
+        $this->artisan('lpb:install-mongo')->assertSuccessful();
+        $pages = new PageRepository(new Page());
+        $pages->create(['title' => 'Home', 'slug' => 'home', 'locale' => 'en']);
+        $pages->create(['title' => 'Início', 'slug' => 'home', 'locale' => 'pt-BR']);
+
+        $collection = $this->database->selectCollection('lpb_pages');
+        $row = fn (string $slug) => ['locale' => 'es', 'slug' => $slug, 'status' => 'draft', 'translations' => [], 'translations_version' => 0];
+        $collection->insertOne(['title' => 'A', 'slug' => 'a', 'locale' => 'en', 'status' => 'draft', 'locales' => [$row('inicio')]]);
+        $collection->insertOne(['title' => 'B', 'slug' => 'b', 'locale' => 'en', 'status' => 'draft', 'locales' => [$row('otra')]]);
+        $collection->insertOne(['title' => 'C', 'slug' => 'c', 'locale' => 'en', 'status' => 'draft', 'locales' => []]);
+        $collection->insertOne(['title' => 'D', 'slug' => 'd', 'locale' => 'en', 'status' => 'draft']);
+
+        $this->expectException(MongoException::class);
+        $collection->insertOne(['title' => 'E', 'slug' => 'e', 'locale' => 'en', 'status' => 'draft', 'locales' => [$row('inicio')]]);
+    }
+
+    /**
+     * Test re-running upgrades documents and indexes of an older install: the old
+     * slug index is dropped and pages get the default locale (ADR 22)
+     */
+    public function test_upgrades_older_installs(): void
+    {
+        $collection = $this->database->selectCollection('lpb_pages');
+        $collection->insertOne(['title' => 'Home', 'slug' => 'home', 'status' => 'draft']);
+        $collection->createIndex(['slug' => 1], ['name' => 'uq_pages_slug', 'unique' => true]);
+
+        $this->artisan('lpb:install-mongo')
+            ->expectsOutput('Dropped index: uq_pages_slug on lpb_pages')
+            ->assertSuccessful();
+
+        $names = array_map(fn ($index) => $index->getName(), iterator_to_array($collection->listIndexes()));
+        $this->assertNotContains('uq_pages_slug', $names);
+        $this->assertContains('uq_pages_locale_slug', $names);
+        $this->assertSame('en', $collection->findOne(['slug' => 'home'])['locale']);
+    }
+
+    /**
      * Test the validator rejects documents written around the repositories
      */
     public function test_validator_rejects_invalid_documents(): void
@@ -124,7 +165,7 @@ class InstallMongoCommandTest extends TestCase
         ]);
 
         $this->artisan('lpb:install-mongo')
-            ->expectsOutputToContain('Index uq_pages_slug on lpb_pages failed')
+            ->expectsOutputToContain('Index uq_pages_locale_slug on lpb_pages failed')
             ->assertFailed();
     }
 

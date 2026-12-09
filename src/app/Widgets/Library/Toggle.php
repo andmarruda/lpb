@@ -18,7 +18,7 @@ class Toggle extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('title')->required()->maxLength(200)->richText('content'))->required()->min(1)->label('Items')
+            ->array('items', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(200)->richText('content'))->required()->min(1)->label('Items')
             ->boolean('first_open')->default(false)->label('Open the first item');
     }
 

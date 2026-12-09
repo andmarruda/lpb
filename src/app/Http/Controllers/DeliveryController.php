@@ -4,6 +4,7 @@ namespace Andmarruda\Lpb\Http\Controllers;
 use Andmarruda\Lpb\Contracts\MenuRepositoryInterface;
 use Andmarruda\Lpb\Delivery\PageDeliveryService;
 use Andmarruda\Lpb\Tree\MenuTree;
+use Andmarruda\Lpb\ValueObjects\CacheKey;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\JsonResponse;
@@ -20,17 +21,19 @@ class DeliveryController extends Controller
     }
 
     /**
-     * The published payload of a page; 304 when the client has it already.
+     * The published payload of a page, in the language of ?locale= when
+     * given (ADR 22); 304 when the client has it already.
      */
     public function page(Request $request, string $slug): Response
     {
-        $payload = $this->delivery->published($slug);
+        $locale = $request->query('locale');
+        $payload = $this->delivery->published($slug, is_string($locale) && $locale !== '' ? $locale : CacheKey::DEFAULT);
         if ($payload === null) {
             return $this->notFound("Page '{$slug}' is not published.");
         }
 
         $response = new JsonResponse($payload);
-        $response->setEtag(sha1($payload['revision_id'] . ':' . $payload['design_version']));
+        $response->setEtag(sha1($payload['revision_id'] . ':' . $payload['design_version'] . ':' . json_encode($payload['alternates'] ?? [])));
         $response->isNotModified($request);
         return $response;
     }
@@ -53,17 +56,20 @@ class DeliveryController extends Controller
     }
 
     /**
-     * The working tree of a page; reached through a signed, expiring URL.
+     * The working tree of a page, in one of its languages when the token
+     * names one (ADR 22); reached through a signed, expiring URL.
      */
     public function preview(Encrypter $encrypter, string $token): JsonResponse
     {
         try {
-            $pageId = $encrypter->decryptString($token);
+            $subject = $encrypter->decryptString($token);
         } catch (DecryptException) {
             return $this->notFound('Invalid preview token.');
         }
 
-        $payload = $this->delivery->preview($pageId);
+        // "{pageId}" or "{pageId}|{locale}"
+        [$pageId, $locale] = array_pad(explode('|', $subject, 2), 2, null);
+        $payload = $this->delivery->preview($pageId, $locale);
         if ($payload === null) {
             return $this->notFound('Page not found.');
         }

@@ -20,7 +20,7 @@ class StarRating extends WidgetDefinition
         return $s
             ->number('rating')->required()->min(0)->max(10)->label('Rating')
             ->enum('scale', [5, 10])->default(5)->label('Scale')
-            ->string('title')->maxLength(200)->label('Title');
+            ->string('title')->translatable()->maxLength(200)->label('Title');
     }
 
     public function example(): array

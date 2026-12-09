@@ -223,7 +223,7 @@ class PagePackagesTest extends TestCase
     public function test_slug_conflict_after_upgrade_check(): void
     {
         $file = $this->package(['card' => 3], self::blocks('card', ['heading' => 'Old'], 1));
-        $this->pages->allows('findBySlug')->with('home')->andReturn(['id' => 'other']);
+        $this->pages->allows('findBySlug')->with('home', 'en')->andReturn(['id' => 'other']);
 
         $this->assertSame("Slug 'home' is taken; import with another slug.", $this->importError($file));
     }

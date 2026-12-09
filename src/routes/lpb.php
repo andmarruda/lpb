@@ -1,6 +1,7 @@
 <?php
 
 use Andmarruda\Lpb\Http\Controllers\DeliveryController;
+use Andmarruda\Lpb\Http\Controllers\Editor\LocaleController;
 use Andmarruda\Lpb\Http\Controllers\Editor\MediaController;
 use Andmarruda\Lpb\Http\Controllers\Editor\MenuController;
 use Andmarruda\Lpb\Http\Controllers\Editor\PageController;
@@ -48,6 +49,15 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::post('pages/{page}/rollback/{revision}', [PageController::class, 'rollback'])->name('pages.rollback');
         Route::post('pages/{page}/restore/{revision}', [PageController::class, 'restore'])->name('pages.restore');
         Route::post('pages/{page}/export', [PageController::class, 'export'])->name('pages.export');
+        Route::get('pages/{page}/locales', [LocaleController::class, 'index'])->name('pages.locales.index');
+        Route::get('pages/{page}/locales/{locale}', [LocaleController::class, 'show'])->name('pages.locales.show');
+        Route::put('pages/{page}/locales/{locale}', [LocaleController::class, 'save'])->name('pages.locales.save');
+        Route::delete('pages/{page}/locales/{locale}', [LocaleController::class, 'destroy'])->name('pages.locales.destroy');
+        Route::get('pages/{page}/locales/{locale}/translations', [LocaleController::class, 'translations'])->name('pages.locales.translations');
+        Route::patch('pages/{page}/locales/{locale}/translations', [LocaleController::class, 'patchTranslations'])->name('pages.locales.translations.patch');
+        Route::get('pages/{page}/locales/{locale}/report', [LocaleController::class, 'report'])->name('pages.locales.report');
+        Route::post('pages/{page}/locales/{locale}/publish', [LocaleController::class, 'publish'])->name('pages.locales.publish');
+        Route::post('pages/{page}/locales/{locale}/unpublish', [LocaleController::class, 'unpublish'])->name('pages.locales.unpublish');
         Route::post('pages/{page}/preview-token', [PageController::class, 'previewToken'])->name('pages.preview-token');
         Route::post('pages/{page}/live', [LiveController::class, 'start'])->name('pages.live.start');
         Route::delete('pages/{page}/live', [LiveController::class, 'end'])->name('pages.live.end');
@@ -81,10 +91,12 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
     });
 });
 
-// Optional page route of the view flow, e.g. LPB_PAGES_ROUTE=/{slug}
+// Optional page route of the view flow, e.g. LPB_PAGES_ROUTE=/{slug}, or
+// /{locale}/{slug} to look the slug up in a language (ADR 22)
 if ($pages = config('laravel-page-builder.routes.pages')) {
     Route::get($pages, PageViewController::class)
         ->middleware(config('laravel-page-builder.routes.pages_middleware', ['web']))
         ->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*')
+        ->where('locale', '[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*')
         ->name('lpb.page');
 }

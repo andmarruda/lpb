@@ -11,6 +11,10 @@ use Andmarruda\Lpb\Events\PageRolledBack;
 use Andmarruda\Lpb\Events\PageUnpublished;
 use Andmarruda\Lpb\Exceptions\RecordNotFoundException;
 use Andmarruda\Lpb\Exceptions\InvalidStateTransitionException;
+use Andmarruda\Lpb\Exceptions\InvalidValueException;
+use Andmarruda\Lpb\Locales\Locale;
+use Andmarruda\Lpb\Locales\PageLocales;
+use Illuminate\Container\Container;
 use Andmarruda\Lpb\ValueObjects\PublishState;
 use Illuminate\Contracts\Events\Dispatcher;
 
@@ -27,6 +31,7 @@ class PublishingService implements PublishingServiceInterface
         private PageTreeRepositoryInterface $trees,
         private RevisionRepositoryInterface $revisions,
         private Dispatcher $events,
+        private ?PageLocales $locales = null,
     ) {
     }
 
@@ -35,16 +40,21 @@ class PublishingService implements PublishingServiceInterface
         $page = $this->page($pageId);
         $this->assertFrom($page, PublishState::Published, [PublishState::Draft, PublishState::Published]);
 
+        $locale = Locale::of($page);
         $snapshot = $this->trees->getWorkingTree($pageId);
+        $snapshot['locale'] = $locale;
+        $snapshot['dir'] = Locale::dir($locale);
+        // The page's own language: revisions of other languages carry theirs (ADR 22)
         $revision = $this->revisions->record(self::TYPE, $pageId, $snapshot, $snapshot['tree_version'], $by);
         $revisionId = (string) $revision['id'];
 
         $this->pages->setPublication($pageId, PublishState::Published, $revisionId);
-        // Protect what the page serves now: a concurrent publish may have won
+        // Protect what the page serves now: a concurrent publish may have won.
+        // Retention counts the page's own language; other languages keep theirs.
         $served = $this->pages->find($pageId)['published_revision_id'] ?? $revisionId;
-        $this->revisions->prune(self::TYPE, $pageId, max(1, (int) config('laravel-page-builder.revisions.keep', 3)), (string) $served);
+        $this->revisions->prune(self::TYPE, $pageId, max(1, (int) config('laravel-page-builder.revisions.keep', 3)), (string) $served, [null]);
 
-        $this->events->dispatch(new PagePublished($pageId, $page['slug'], $revisionId, $by));
+        $this->events->dispatch(new PagePublished($pageId, $page['slug'], $revisionId, $by, $locale));
         return $revision;
     }
 
@@ -54,7 +64,7 @@ class PublishingService implements PublishingServiceInterface
         $this->assertFrom($page, PublishState::Draft, [PublishState::Published]);
 
         $this->pages->setPublication($pageId, PublishState::Draft, null);
-        $this->events->dispatch(new PageUnpublished($pageId, $page['slug'], null, $by));
+        $this->events->dispatch(new PageUnpublished($pageId, $page['slug'], null, $by, Locale::of($page)));
     }
 
     public function archive(string $pageId, ?string $by = null): void
@@ -63,7 +73,9 @@ class PublishingService implements PublishingServiceInterface
         $this->assertFrom($page, PublishState::Archived, [PublishState::Draft, PublishState::Published]);
 
         $this->pages->setPublication($pageId, PublishState::Archived, null);
-        $this->events->dispatch(new PageArchived($pageId, $page['slug'], null, $by));
+        $this->events->dispatch(new PageArchived($pageId, $page['slug'], null, $by, Locale::of($page)));
+        // An archived page is not served in any language (ADR 22)
+        $this->locales()->withdrawAll($pageId, $by);
     }
 
     public function unarchive(string $pageId): void
@@ -81,7 +93,7 @@ class PublishingService implements PublishingServiceInterface
         $revision = $this->revision($pageId, $revisionId);
 
         $this->pages->setPublication($pageId, PublishState::Published, (string) $revision['id']);
-        $this->events->dispatch(new PageRolledBack($pageId, $page['slug'], (string) $revision['id'], $by));
+        $this->events->dispatch(new PageRolledBack($pageId, $page['slug'], (string) $revision['id'], $by, Locale::of($page)));
     }
 
     public function restoreToDraft(string $pageId, string $revisionId, int $expectedVersion): array
@@ -113,6 +125,7 @@ class PublishingService implements PublishingServiceInterface
         return array_map(fn (array $revision) => [
             'id' => (string) $revision['id'],
             'tree_version' => (int) $revision['tree_version'],
+            'locale' => $revision['locale'] ?? null,
             'created_by' => $revision['created_by'] ?? null,
             'created_at' => $revision['created_at'] ?? null,
             'is_published' => (string) $revision['id'] === (string) ($page['published_revision_id'] ?? ''),
@@ -124,10 +137,23 @@ class PublishingService implements PublishingServiceInterface
         return $this->pages->find($pageId) ?? throw new RecordNotFoundException("Page '{$pageId}' not found.");
     }
 
+    /**
+     * A retained revision of the page's own language; revisions of its
+     * other language versions (ADR 22) are refused.
+     */
     private function revision(string $pageId, string $revisionId): array
     {
-        return $this->revisions->findFor(self::TYPE, $pageId, $revisionId)
+        $revision = $this->revisions->findFor(self::TYPE, $pageId, $revisionId)
             ?? throw new RecordNotFoundException("Revision '{$revisionId}' is not a retained revision of page '{$pageId}'.");
+        if (!empty($revision['locale'])) {
+            throw new InvalidValueException("Revision '{$revisionId}' publishes the '{$revision['locale']}' version, not the page's own language.");
+        }
+        return $revision;
+    }
+
+    private function locales(): PageLocales
+    {
+        return $this->locales ??= Container::getInstance()->make(PageLocales::class);
     }
 
     /**

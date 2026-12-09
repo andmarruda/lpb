@@ -18,7 +18,7 @@ class Gallery extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('images', fn (Schema $i) => $i->media('image')->required()->string('caption')->maxLength(300)->string('alt')->maxLength(300))->required()->label('Images')
+            ->array('images', fn (Schema $i) => $i->media('image')->required()->string('caption')->translatable()->maxLength(300)->string('alt')->translatable()->maxLength(300))->required()->label('Images')
             ->integer('columns')->min(1)->max(10)->default(3)->label('Columns')
             ->boolean('lightbox')->default(true)->label('Open in a lightbox');
     }

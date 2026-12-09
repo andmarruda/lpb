@@ -18,10 +18,10 @@ class Heading extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->string('text')->required()->maxLength(500)->label('Text')
+            ->string('text')->translatable()->required()->maxLength(500)->label('Text')
             ->enum('tag', ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'span'])->default('h2')->label('HTML tag')
             ->enum('align', ['left', 'center', 'right', 'justify'])->label('Alignment')
-            ->link('link')->label('Link');
+            ->link('link')->translatable()->label('Link');
     }
 
     public function example(): array

@@ -310,4 +310,29 @@ class TreePatchTest extends TestCase
         $this->assertSame([self::C], self::ids($blocks[0]['children']));
         $this->assertSame([self::W1, self::W2], self::ids($blocks[0]['widgets']));
     }
+
+    /**
+     * Test translate operations leave the tree as it is and are returned by index (ADR 22)
+     */
+    public function test_translate(): void
+    {
+        $result = TreePatch::apply($this->tree(), [
+            ['op' => 'update', 'id' => self::W2, 'config' => ['title' => 'Two']],
+            ['op' => 'translate', 'locale' => 'en', 'id' => strtolower(self::W1), 'path' => '/title', 'value' => 'Uno'],
+            ['op' => 'translate', 'locale' => 'es', 'id' => self::W2, 'path' => '/title', 'value' => null],
+        ]);
+
+        $this->assertSame([self::W2], $result['changed']);
+        $this->assertSame('One', $result['blocks'][0]['widgets'][0]['config']['title']);
+        $this->assertSame([
+            1 => ['locale' => 'en', 'id' => self::W1, 'path' => '/title', 'value' => 'Uno'],
+            2 => ['locale' => 'es', 'id' => self::W2, 'path' => '/title', 'value' => null],
+        ], $result['translations']);
+        $this->assertSame([], TreePatch::apply($this->tree(), [])['translations']);
+
+        $this->assertStringContainsString('is a block', $this->error([['op' => 'translate', 'locale' => 'en', 'id' => self::A, 'path' => '/title', 'value' => 'x']])['message']);
+        $this->assertStringContainsString('needs a locale', $this->error([['op' => 'translate', 'id' => self::W1, 'path' => '/title', 'value' => 'x']])['message']);
+        $this->assertStringContainsString('JSON pointer', $this->error([['op' => 'translate', 'locale' => 'en', 'id' => self::W1, 'path' => 'title', 'value' => 'x']])['message']);
+        $this->assertStringContainsString('needs a value', $this->error([['op' => 'translate', 'locale' => 'en', 'id' => self::W1, 'path' => '/title']])['message']);
+    }
 }

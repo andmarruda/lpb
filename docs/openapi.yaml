@@ -26,8 +26,13 @@ paths:
     get:
       tags: [delivery]
       summary: Published payload of a page
+      description: |
+        With `locale` (ADR 22), the slug is looked up in that language: the page whose
+        own language it is, or a published language version of another page. Without
+        it, any page with the slug (a page in `default_locale` first).
       parameters:
         - { name: slug, in: path, required: true, schema: { type: string } }
+        - { name: locale, in: query, required: false, schema: { type: string, example: pt-BR }, description: BCP 47 language of the slug }
         - { name: If-None-Match, in: header, required: false, schema: { type: string } }
       responses:
         '200':
@@ -163,7 +168,8 @@ paths:
               required: [title, slug]
               properties:
                 title: { type: string }
-                slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+                slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', description: Unique per language }
+                locale: { type: string, example: pt-BR, description: 'The language of the page tree (ADR 22); default laravel-page-builder.default_locale' }
       responses:
         '201': { $ref: '#/components/responses/PageDetail' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -191,6 +197,7 @@ paths:
                 keep_ids: { type: boolean, description: 'Keep the page, node and revision ids; fails if any exists' }
                 draft: { type: boolean, description: Import unpublished }
                 reuse_media: { type: boolean, description: Reuse a media record on the target disk with the same sha256 }
+                locale_slugs: { type: object, additionalProperties: { type: string }, description: 'New slugs of the language versions by locale (ADR 22); a taken slug fails without one' }
       responses:
         '201': { $ref: '#/components/responses/PageDetail' }
         '403': { description: Missing lpb.edit, or lpb.publish for a published package }
@@ -205,7 +212,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [editor]
-      summary: Title, slug, SEO, metatags (set by name) and template
+      summary: Title, slug, locale, SEO, metatags (set by name) and template
       requestBody:
         content:
           application/json:
@@ -213,7 +220,8 @@ paths:
               type: object
               properties:
                 title: { type: string }
-                slug: { type: string }
+                slug: { type: string, description: Unique per language }
+                locale: { type: string, description: 'The language of the page tree (ADR 22); refused while the page has a version in that language' }
                 seo: { oneOf: [{ $ref: '#/components/schemas/Seo' }, { type: 'null' }] }
                 metatags:
                   type: array
@@ -267,6 +275,11 @@ paths:
         message}]`. A validation error in the resulting tree gives the usual tree
         pointer plus `op`, the index of the last operation that touched that node.
         At most `limits.max_patch_ops` operations (default 200).
+
+        `translate` operations (ADR 22) are checked against the patched tree before
+        anything is saved (422 at `/ops/N`) and saved in their language versions after
+        the tree; the response adds `translations`, the new translations_version by
+        locale. A patch of translations only leaves the tree and tree_version as they are.
       requestBody:
         required: true
         content:
@@ -289,6 +302,7 @@ paths:
                 properties:
                   tree_version: { type: integer }
                   changed: { type: array, items: { type: string }, description: Ids of the nodes the operations named, in order }
+                  translations: { type: object, additionalProperties: { type: integer }, description: 'translate operations: translations_version by locale' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -296,7 +310,10 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Page' }]
     post:
       tags: [editor]
-      summary: Publish the working tree (lpb.publish)
+      summary: Publish the working tree in the page's own language (lpb.publish)
+      description: |
+        The page's other language versions (ADR 22) are not republished: each one whose
+        tree changed since it was published reports `layout_changed` in `locales`.
       responses:
         '200':
           description: Page detail with the new revision_id
@@ -380,7 +397,8 @@ paths:
         with media/<key>/parts/* for the media the trees use. Media references are
         rewritten to package keys ({"$media": "m1"}). Fails with 422 when a widget
         holds a media reference outside a field marked "x-lpb-media", naming the node
-        and path. Needs the PHP zip extension.
+        and path. Language versions (ADR 22) are in locales/<locale>.json with their
+        translations and published revision. Needs the PHP zip extension.
       requestBody:
         content:
           application/json:
@@ -397,11 +415,174 @@ paths:
               schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+  /editor/pages/{page}/locales:
+    parameters: [{ $ref: '#/components/parameters/Page' }]
+    get:
+      tags: [editor]
+      summary: Language versions of the page with their state (ADR 22)
+      responses:
+        '200':
+          description: Language versions, by locale
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PageLocale' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /editor/pages/{page}/locales/{locale}:
+    parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Locale' }]
+    get:
+      tags: [editor]
+      summary: A language version with its state
+      responses:
+        '200': { description: Language version, content: { application/json: { schema: { $ref: '#/components/schemas/PageLocale' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [editor]
+      summary: Create or update a language version
+      description: |
+        A new version needs a slug; slugs are unique per language, across pages and
+        language versions. The page's own language is refused (422): it is the page.
+        An update increments translations_version.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+                title: { type: [string, 'null'], description: Null for the page title }
+                seo: { oneOf: [{ $ref: '#/components/schemas/Seo' }, { type: 'null' }], description: Null for the page SEO }
+                missing_policy: { enum: [fallback, block], description: 'fallback renders the default text; block refuses to publish while a translation is missing' }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/PageLocale' } } } }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/PageLocale' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [editor]
+      summary: Delete a language version; a published one stops being served
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /editor/pages/{page}/locales/{locale}/translations:
+    parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Locale' }]
+    get:
+      tags: [editor]
+      summary: Translations of a language version
+      responses:
+        '200': { description: Translations, content: { application/json: { schema: { $ref: '#/components/schemas/Translations' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [editor]
+      summary: Set and remove translations (optimistic concurrency on translations_version)
+      description: |
+        Keys are `<node id>:<json pointer>` into a widget's config. Only fields the
+        widget marks translatable (`x-lpb-translatable`, rich text) and that hold text
+        in the page's tree are accepted; each value is validated against the widget's
+        schema as if it were in the config. A media field takes a media id or
+        {"$media": id}. Refused keys give 422 with `errors: [{path: "/set/<key>", message}]`;
+        a stale expected_version gives 409 with current_version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version]
+              properties:
+                expected_version: { type: integer, minimum: 0 }
+                set: { type: object, additionalProperties: {}, example: { '01JC0000000000000000000000:/title': Emergency in minutes } }
+                unset: { type: array, items: { type: string } }
+      responses:
+        '200': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Translations' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /editor/pages/{page}/locales/{locale}/report:
+    parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Locale' }]
+    get:
+      tags: [editor]
+      summary: Missing, stale and ok translations
+      description: |
+        Every translatable value of the tree with its state: missing, stale (the default
+        text changed after the translation was saved) or ok, with the default text
+        (`source`) for the first two. `orphans` are translations whose field is gone;
+        `warnings` are string fields no widget marks either way.
+      responses:
+        '200':
+          description: Report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  locale: { type: string }
+                  missing_policy: { enum: [fallback, block] }
+                  translations_version: { type: integer }
+                  tree_version: { type: integer }
+                  summary: { type: object, properties: { missing: { type: integer }, stale: { type: integer }, ok: { type: integer } } }
+                  fields:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, node, widget, path, state]
+                      properties:
+                        key: { type: string }
+                        node: { type: string }
+                        widget: { type: string }
+                        path: { type: string }
+                        state: { enum: [missing, stale, ok] }
+                        source: { description: 'The default text (missing and stale)' }
+                        value: { description: The translation, when there is one }
+                  orphans: { type: array, items: { type: string } }
+                  warnings:
+                    type: array
+                    items: { type: object, properties: { key: { type: string }, node: { type: string }, widget: { type: string }, path: { type: string }, message: { type: string } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /editor/pages/{page}/locales/{locale}/publish:
+    parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Locale' }]
+    post:
+      tags: [editor]
+      summary: Publish a language version (lpb.publish)
+      description: |
+        Records a revision of the working tree with the translations applied and the
+        version's slug, title and SEO, and serves it. With missing_policy block, a missing
+        translation gives 409 with `missing` (the keys). An archived page gives 409.
+      responses:
+        '200':
+          description: The language version and the new revision
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageLocale'
+                  - { type: object, properties: { revision_id: { type: string } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Missing translations ({message, missing}) or an archived page' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /editor/pages/{page}/locales/{locale}/unpublish:
+    parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Locale' }]
+    post:
+      tags: [editor]
+      summary: Stop serving a language version (lpb.publish)
+      responses:
+        '200': { description: The language version, content: { application/json: { schema: { $ref: '#/components/schemas/PageLocale' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /editor/pages/{page}/preview-token:
     parameters: [{ $ref: '#/components/parameters/Page' }]
     post:
       tags: [editor]
       summary: Signed, expiring preview URL
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locale: { type: string, description: 'Preview a language version (ADR 22): the working tree with its translations' }
       responses:
         '200':
           description: Preview URL
@@ -541,6 +722,7 @@ components:
   parameters:
     Page: { name: page, in: path, required: true, schema: { type: string } }
     Revision: { name: revision, in: path, required: true, schema: { type: string } }
+    Locale: { name: locale, in: path, required: true, schema: { type: string, example: en }, description: 'BCP 47 tag of a language version, not the page''s own' }
   responses:
     NotFound:
       description: Not found
@@ -722,10 +904,13 @@ components:
         - move: the node and its subtree to `parent` / `after`.
         - remove: the node and its subtree.
         - narrate: only `narration`, shown before the next operation's node in a live session.
+        - translate (ADR 22): sets the `locale` translation of the field at `path` of a widget to
+          `value` (null removes it); the tree is not changed.
         Any operation may carry `narration`, attached to the first live operation on its node.
       required: [op]
       properties:
-        op: { enum: [insert, update, set, unset, move, remove, narrate] }
+        op: { enum: [insert, update, set, unset, move, remove, narrate, translate] }
+        locale: { type: string, description: 'translate: a language version of the page' }
         id: { type: string }
         parent: { type: [string, 'null'] }
         after: { type: [string, 'null'] }
@@ -751,6 +936,12 @@ components:
         revision_id: { type: [string, 'null'] }
         design_version: { type: [integer, 'null'] }
         blocks: { type: array, items: { $ref: '#/components/schemas/Block' } }
+        locale: { type: string, description: 'BCP 47 language of this version (ADR 22)' }
+        dir: { enum: [ltr, rtl] }
+        alternates:
+          type: array
+          description: 'Published delivery only: the published languages of the page with their URLs (Lpb::resolveLocaleUrlUsing) and x-default (the page''s own language), for hreflang; empty with fewer than two'
+          items: { type: object, required: [locale, url], properties: { locale: { type: string }, url: { type: string } } }
     WorkingTree:
       allOf:
         - $ref: '#/components/schemas/Payload'
@@ -764,6 +955,7 @@ components:
         id: { type: string }
         title: { type: string }
         slug: { type: string }
+        locale: { type: string, description: 'The language of the page tree (ADR 22)' }
         status: { enum: [draft, published, archived] }
         template_id: { type: [string, 'null'] }
         tree_version: { type: integer }
@@ -775,12 +967,35 @@ components:
         - $ref: '#/components/schemas/PageSummary'
         - type: object
           properties:
+            locales: { type: array, items: { $ref: '#/components/schemas/PageLocale' } }
             tree: { $ref: '#/components/schemas/WorkingTree' }
+    PageLocale:
+      type: object
+      description: A language version of a page (ADR 22)
+      properties:
+        locale: { type: string, example: en }
+        slug: { type: string }
+        title: { type: [string, 'null'] }
+        seo: { oneOf: [{ $ref: '#/components/schemas/Seo' }, { type: 'null' }] }
+        dir: { enum: [ltr, rtl] }
+        missing_policy: { enum: [fallback, block] }
+        status: { enum: [draft, published] }
+        published_revision_id: { type: [string, 'null'] }
+        translations_version: { type: integer }
+        layout_changed: { type: boolean, description: The page tree changed since the version was last published }
+        has_unpublished_changes: { type: boolean }
+    Translations:
+      type: object
+      properties:
+        locale: { type: string }
+        translations_version: { type: integer }
+        translations: { type: object, additionalProperties: {}, description: 'Values by "<node id>:<json pointer>"' }
     RevisionSummary:
       type: object
       properties:
         id: { type: string }
         tree_version: { type: integer }
+        locale: { type: [string, 'null'], description: 'The language version it publishes (ADR 22); null for the page''s own language' }
         created_by: { type: [string, 'null'] }
         created_at: { type: [string, 'null'] }
         is_published: { type: boolean }
@@ -791,7 +1006,7 @@ components:
         version: { type: integer }
         label: { type: string }
         category: { type: [string, 'null'] }
-        schema: { type: object, description: 'JSON Schema 2020-12; fields may carry x-lpb-type: media | link | richText; media fields also carry x-lpb-media: true (ADR 21)' }
+        schema: { type: object, description: 'JSON Schema 2020-12; fields may carry x-lpb-type: media | link | richText; media fields also carry x-lpb-media: true (ADR 21); translatable fields carry x-lpb-translatable: true, and false marks a string that is not text (ADR 22)' }
     Template:
       type: object
       properties:

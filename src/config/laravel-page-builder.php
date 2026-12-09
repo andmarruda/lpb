@@ -31,6 +31,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Default Locale
+    |--------------------------------------------------------------------------
+    |
+    | BCP 47 language of a page's own tree (ADR 22), given to new pages and,
+    | through the migration default, to pages that existed before. Other
+    | languages of a page hold only translations of its text fields.
+    |
+    */
+    'default_locale' => env('LPB_DEFAULT_LOCALE', 'en'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Settings
     |--------------------------------------------------------------------------
     |

@@ -18,7 +18,7 @@ class ImageCarousel extends WidgetDefinition
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('slides', fn (Schema $i) => $i->media('image')->required()->string('caption')->maxLength(300)->string('alt')->maxLength(300)->link('link'))->required()->label('Slides')
+            ->array('slides', fn (Schema $i) => $i->media('image')->required()->string('caption')->translatable()->maxLength(300)->string('alt')->translatable()->maxLength(300)->link('link')->translatable())->required()->label('Slides')
             ->integer('per_view')->min(1)->max(6)->default(1)->label('Slides per view')
             ->boolean('autoplay')->default(false)->label('Autoplay')
             ->integer('interval')->min(1000)->max(60000)->default(5000)->label('Interval (ms)')
