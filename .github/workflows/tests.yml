@@ -8,12 +8,18 @@ on:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The lock is resolved for PHP 8.2 (config.platform): it must install on both ends
+        php: ['8.2', '8.4']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: ${{ matrix.php }}
           coverage: none
+      - run: composer validate --no-check-publish
       - run: composer install --no-interaction --no-progress
       - run: composer test
 

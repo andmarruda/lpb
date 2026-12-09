@@ -232,6 +232,9 @@ class LiveSessions
         return $ops;
     }
 
+    /** Key order of operations as viewers receive them; other keys follow. */
+    private const OP_KEYS = ['op', 'kind', 'id', 'parent', 'after', 'title', 'narration', 'node'];
+
     /**
      * An operation as viewers receive it: widget content as delivered
      * (configs upgraded, references resolved). Widgets no longer registered
@@ -246,7 +249,10 @@ class LiveSessions
             }
             $op['node'] = $block['widgets'][0];
         }
-        return ['seq' => $seq] + $op;
+        // JSON columns may store keys in their own order (MySQL sorts them):
+        // send every operation in one order, whichever database keeps it
+        $ordered = array_intersect_key(array_flip(self::OP_KEYS), $op);
+        return ['seq' => $seq] + array_replace($ordered, $op);
     }
 
     private function idle(array $session): bool
