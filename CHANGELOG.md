@@ -4,6 +4,60 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.1-beta.7] — 2026-12-09
+
+### Added
+- Page packages (ADR 21): a page with its tree, published revision,
+  optional history, language versions and media, in one zip or directory
+  that imports on any driver.
+  - `Lpb::packages()->export()` and `import()`, with `ExportOptions`
+    (`withRevisions`, `workingOnly`, `filterMedia`) and `ImportOptions`
+    (`slug`, `keepIds`, `draft`, `reuseMedia`, `localeSlugs`,
+    `beforeStore`, `reusableMedia`).
+  - Commands `lpb:page:export` and `lpb:page:import`; endpoints
+    `POST editor/pages/{page}/export` and `POST editor/pages/import`.
+    Importing anything that goes live also needs `lpb.publish`.
+  - Every file is checked against the manifest's checksums; scene SVGs are
+    sanitized again on import; revisions keep only their blocks and are
+    validated.
+  - `Schema::media()` marks fields with `x-lpb-media`; widgets with free
+    content return their references from `mediaReferences()`.
+  - `Lpb::reusableMediaUsing()`: which existing media an import may reuse is
+    the host's decision (tenants, sites); lpb matches files by content only.
+  - `AssertsPackageRoundTrip` for widget authors. Config
+    `limits.max_package_mb` (default 200). `ext-zip` is suggested; without
+    it packages are directories.
+- Language versions of a page (ADR 22): one tree, translated fields.
+  - Each language has its own slug, title, SEO, status and published
+    revision. Fields built with `richText()` or marked `->translatable()`
+    (`x-lpb-translatable`) are translated; the library widgets mark their
+    texts.
+  - Editor endpoints under `editor/pages/{page}/locales`: versions,
+    translations (`PATCH` with `expected_version`), a report of missing,
+    stale and up-to-date fields, and publish and unpublish per language.
+    The `block` policy refuses to publish missing or stale translations;
+    `fallback` shows the default text.
+  - The tree patch (ADR 19) gains a `translate` operation.
+  - Delivery: `GET pages/{slug}?locale=`, a `/{locale}/{slug}` web route,
+    and payloads with `locale`, `dir` and `alternates` (`x-default`
+    included; URLs from `Lpb::resolveLocaleUrlUsing()`). The Blade shell
+    renders `<html lang dir>`, hreflang links and `og:locale`.
+  - Config `default_locale` (`LPB_DEFAULT_LOCALE`). Additive migration:
+    `lpb_pages.locale` with slugs unique per language, `lpb_revisions.locale`
+    and the `lpb_page_locales` table; on MongoDB run
+    `php artisan lpb:install-mongo`.
+  - Unpublishing or archiving a page takes every language offline;
+    deleting it sends `page.deleted` for every language.
+- Frontend packages: `@andmarruda/lpb-*` 0.0.6 put `lang` and `dir` on the
+  page, format counters in its language and read language versions.
+
+### Fixed
+- Deleting a page with nested blocks failed on MySQL (the cascade into the
+  self-referencing blocks table).
+- Live session operations go out in one key order on every database.
+- The test workflow resolves dependencies for PHP 8.2 and runs on 8.2 and
+  8.4.
+
 ## [0.1.1-beta.6] — 2026-12-07
 
 ### Added

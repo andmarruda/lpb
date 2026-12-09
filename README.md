@@ -156,7 +156,40 @@ for a part of a scene SVG; resolved in payloads),
 `link`, `url`, `color` (a CSS colour or `{"$var": "token"}`) and `richText`
 (HTML; renderers sanitise it). A definition may also override
 `validate(array $config)` for checks the schema cannot express. Modifiers: `required`, `default`,
-`min`, `max`, `maxLength`, `pattern`, `label`, `help`.
+`min`, `max`, `maxLength`, `pattern`, `label`, `help`, `translatable`.
+
+### Languages
+
+A page has one tree and versions in other languages (ADR 22). Each version
+has its own slug, title, SEO and publication, and translations of the fields
+built with `richText()` or marked `->translatable()`:
+
+```http
+PUT   /lpb/api/editor/pages/{page}/locales/en               {slug, title?, seo?, missing_policy?}
+PATCH /lpb/api/editor/pages/{page}/locales/en/translations  {expected_version, set: {"<node>:/title": "Hello"}}
+GET   /lpb/api/editor/pages/{page}/locales/en/report        → missing, stale and ok fields
+POST  /lpb/api/editor/pages/{page}/locales/en/publish
+GET   /lpb/api/pages/{slug}?locale=en                       → payload with locale, dir and alternates
+```
+
+`default_locale` (`LPB_DEFAULT_LOCALE`) is the language of existing pages.
+Point hreflang URLs at your routes with
+`Lpb::resolveLocaleUrlUsing(fn (array $page, string $locale, string $slug) => …)`.
+
+### Page packages
+
+Move a page between installations, or ship it as a template (ADR 21):
+
+```bash
+php artisan lpb:page:export landing storage/landing.zip --with-revisions
+php artisan lpb:page:import storage/landing.zip --slug=landing-copy --draft
+```
+
+`Lpb::packages()->export()` and `import()` do the same in code. A package
+holds the tree, the published revision, optional history, the language
+versions and the media; every file is checked against the manifest on
+import. lpb decides nothing about tenants: with `reuse_media`, limit which
+existing media may be reused with `Lpb::reusableMediaUsing()`.
 
 ## Media
 
@@ -301,7 +334,9 @@ Under `/lpb/api` (see [docs/openapi.yaml](docs/openapi.yaml)):
   sessions, SSE or JSON).
 - Editor: widgets, pages (tree, publish, unpublish, archive, unarchive,
   revisions, rollback, restore, preview token, live sessions), templates,
-  menus and media (including the scene SVG import).
+  menus and media (including the scene SVG import), language versions
+  (`pages/{page}/locales`) and page packages (`pages/{page}/export`,
+  `pages/import`).
   `PUT pages/{page}/tree` saves the whole tree; `PATCH pages/{page}/tree`
   applies operations by node id (`insert`, `update`, `set`, `unset`,
   `move`, `remove`, `narrate`) in one atomic save (ADR 19), so agents send
