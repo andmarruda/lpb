@@ -69,6 +69,20 @@ abstract class WidgetDefinition
     }
 
     /**
+     * Media references the schema does not mark, e.g. inside free content.
+     * Fields built with Schema::media() (or marked "x-lpb-media": true in a
+     * raw schema) need nothing here. Page package export (ADR 21) fails on
+     * a {"$media": ...} reference found anywhere else.
+     *
+     * @param array $config A config at the current version
+     * @return string[] JSON pointers relative to the config, e.g. "/body/blocks/3/image"
+     */
+    public function mediaReferences(array $config): array
+    {
+        return [];
+    }
+
+    /**
      * Upgrade a config stored at version $from by one version, to $from + 1.
      *
      * @param int $from

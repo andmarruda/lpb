@@ -9,11 +9,18 @@ use Andmarruda\Lpb\Exceptions\TreeValidationException;
 use Andmarruda\Lpb\Exceptions\TreeVersionConflictException;
 use Andmarruda\Lpb\Http\Controllers\Controller;
 use Andmarruda\Lpb\Live\LiveSessions;
+use Andmarruda\Lpb\Packages\ExportOptions;
+use Andmarruda\Lpb\Packages\ImportOptions;
+use Andmarruda\Lpb\Packages\PackageFile;
+use Andmarruda\Lpb\Packages\PackageLayout;
+use Andmarruda\Lpb\Packages\PackageReader;
+use Andmarruda\Lpb\Packages\PagePackages;
 use Andmarruda\Lpb\Tree\TreePatch;
 use Andmarruda\Lpb\ValueObjects\SEO;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
@@ -218,6 +225,59 @@ class PageController extends Controller
         $data = $request->validate(['expected_version' => ['required', 'integer', 'min:0']]);
 
         return new JsonResponse($this->publishing->restoreToDraft($page, $revision, (int) $data['expected_version']));
+    }
+
+    /**
+     * Download the page as a package (ADR 21): a zip with the working tree,
+     * the published revision (unless working_only) and the media they use;
+     * with_revisions adds the revision history.
+     */
+    public function export(Request $request, PagePackages $packages, string $page): Response|JsonResponse
+    {
+        $this->authorizeEdit();
+        $found = $this->pages->find($page);
+        if (!$found) {
+            return $this->notFound('Page not found.');
+        }
+
+        $path = sys_get_temp_dir() . '/lpb-' . $found['slug'] . '-' . bin2hex(random_bytes(6)) . '.zip';
+        $file = $packages->export($found, new ExportOptions(
+            withRevisions: $request->boolean('with_revisions'),
+            workingOnly: $request->boolean('working_only'),
+        ), $path);
+
+        return response()->download($file->path, "{$found['slug']}.zip", ['Content-Type' => 'application/zip'])->deleteFileAfterSend();
+    }
+
+    /**
+     * Import a package (multipart "file") as a new page; optional slug,
+     * keep_ids, draft and reuse_media. A package with a published revision
+     * also needs lpb.publish, unless it is imported as a draft.
+     */
+    public function import(Request $request, PagePackages $packages): JsonResponse
+    {
+        $this->authorizeEdit();
+        $data = $request->validate([
+            'file' => ['required', 'file', 'max:' . intdiv(PagePackages::maxBytes(), 1024)],
+            'slug' => ['nullable', 'string', 'max:255'],
+            'keep_ids' => ['sometimes', 'boolean'],
+            'draft' => ['sometimes', 'boolean'],
+            'reuse_media' => ['sometimes', 'boolean'],
+        ]);
+
+        $file = PackageFile::at($request->file('file')->getRealPath());
+        $draft = $request->boolean('draft');
+        if (!$draft && (new PackageReader($file, PagePackages::maxBytes()))->has(PackageLayout::PUBLISHED)) {
+            $this->authorizePublish();
+        }
+
+        $page = $packages->import($file, new ImportOptions(
+            slug: $data['slug'] ?? null,
+            keepIds: $request->boolean('keep_ids'),
+            draft: $draft,
+            reuseMedia: $request->boolean('reuse_media'),
+        ));
+        return new JsonResponse($this->detail((string) $page['id']), 201);
     }
 
     /**

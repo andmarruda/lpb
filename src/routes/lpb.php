@@ -34,6 +34,7 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
 
         Route::get('pages', [PageController::class, 'index'])->name('pages.index');
         Route::post('pages', [PageController::class, 'store'])->name('pages.store');
+        Route::post('pages/import', [PageController::class, 'import'])->name('pages.import');
         Route::get('pages/{page}', [PageController::class, 'show'])->name('pages.show');
         Route::patch('pages/{page}', [PageController::class, 'update'])->name('pages.update');
         Route::delete('pages/{page}', [PageController::class, 'destroy'])->name('pages.destroy');
@@ -46,6 +47,7 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::get('pages/{page}/revisions', [PageController::class, 'revisions'])->name('pages.revisions');
         Route::post('pages/{page}/rollback/{revision}', [PageController::class, 'rollback'])->name('pages.rollback');
         Route::post('pages/{page}/restore/{revision}', [PageController::class, 'restore'])->name('pages.restore');
+        Route::post('pages/{page}/export', [PageController::class, 'export'])->name('pages.export');
         Route::post('pages/{page}/preview-token', [PageController::class, 'previewToken'])->name('pages.preview-token');
         Route::post('pages/{page}/live', [LiveController::class, 'start'])->name('pages.live.start');
         Route::delete('pages/{page}/live', [LiveController::class, 'end'])->name('pages.live.end');

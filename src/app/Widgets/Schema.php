@@ -18,7 +18,8 @@ use Closure;
  * Objects reject unknown properties. label() and help() become the title
  * and description annotations shown by the editor. media, link, url, color
  * and richText fields carry an "x-lpb-type" annotation so editors pick the
- * right control.
+ * right control; media fields also carry "x-lpb-media": true, the mark page
+ * packages use to find media references (ADR 21).
  */
 final class Schema
 {
@@ -130,7 +131,8 @@ final class Schema
     /**
      * A media reference: {"$media": id}, or {"$media": id, "part": name} for
      * a part of the record (a layer of a scene SVG); resolved in delivery
-     * payloads.
+     * payloads. Marked "x-lpb-media" so page packages (ADR 21) find and
+     * rewrite the reference.
      */
     public function media(string $name): self
     {
@@ -140,6 +142,7 @@ final class Schema
             'required' => ['$media'],
             'additionalProperties' => false,
             'x-lpb-type' => 'media',
+            'x-lpb-media' => true,
         ]);
     }
 

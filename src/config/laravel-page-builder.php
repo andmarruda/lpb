@@ -120,12 +120,15 @@ return [
     | Maximum block nesting depth and maximum number of nodes (blocks plus
     | widget instances) per page. Larger trees are rejected on write.
     | max_patch_ops: operations per partial edit (PATCH .../tree, ADR 19).
+    | max_package_mb: size of an uploaded page package, and of its unpacked
+    | files (ADR 21).
     |
     */
     'limits' => [
         'max_depth' => (int) env('LPB_MAX_DEPTH', 10),
         'max_nodes' => (int) env('LPB_MAX_NODES', 1000),
         'max_patch_ops' => (int) env('LPB_MAX_PATCH_OPS', 200),
+        'max_package_mb' => (int) env('LPB_MAX_PACKAGE_MB', 200),
     ],
 
     /*

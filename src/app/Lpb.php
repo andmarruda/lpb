@@ -3,6 +3,8 @@ namespace Andmarruda\Lpb;
 
 use Andmarruda\Lpb\Delivery\PageDeliveryService;
 use Andmarruda\Lpb\Http\Shell;
+use Andmarruda\Lpb\Packages\PagePackages;
+use Illuminate\Container\Container;
 use Andmarruda\Lpb\Widgets\WidgetRegistry;
 use Illuminate\Contracts\Routing\ResponseFactory;
 use RuntimeException;
@@ -30,6 +32,17 @@ class Lpb
     public function widgets(): WidgetRegistry
     {
         return $this->widgets;
+    }
+
+    /**
+     * Page packages (ADR 21): Lpb::packages()->export($pageId) and
+     * Lpb::packages()->import(PackageFile::at($path)).
+     *
+     * @return PagePackages
+     */
+    public function packages(): PagePackages
+    {
+        return Container::getInstance()->make(PagePackages::class);
     }
 
     /**

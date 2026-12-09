@@ -72,4 +72,14 @@ interface PageRepositoryInterface extends RepositoryInterface
     public function setSeo(string|int $id, SEO $seo): ?array;
 
     public function getSeo(string|int $id): ?SEO;
+
+    /**
+     * Set tree_version; used by page package import (ADR 21) to carry the
+     * source page's version over.
+     *
+     * @param string|int $id
+     * @param int $version
+     * @return void
+     */
+    public function setTreeVersion(string|int $id, int $version): void;
 }

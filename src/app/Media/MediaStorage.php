@@ -143,13 +143,128 @@ class MediaStorage
     {
         $disk = $this->disk($disk);
         $import = SceneSvg::import($this->sceneSvgContents($file));
+        $media = $this->storeScene($import, $this->clientName($file), $attributes, $disk);
+
+        return ['media' => $media, 'scene' => SceneSvg::scene($import, $media['id'])];
+    }
+
+    /**
+     * Store a media record from bytes, e.g. from a page package (ADR 21),
+     * with the same checks as an upload. A record with parts must be a
+     * scene SVG: it is imported again (sanitized), and must give the same
+     * part names.
+     *
+     * @param string $filename Display name
+     * @param string $contents
+     * @param array $attributes Optional collection and meta (alt, title, ...)
+     * @param string[] $partNames Part names the record had
+     * @param string|null $disk A disk of media.disks; defaults to media.disk
+     * @return array The media record
+     * @throws InvalidValueException On a disallowed disk, type or size, or parts that do not match
+     */
+    public function storeContents(string $filename, string $contents, array $attributes = [], array $partNames = [], ?string $disk = null): array
+    {
+        $disk = $this->disk($disk);
+        $filename = mb_substr(preg_replace('/[^\pL\pN._ -]+/u', '_', basename($filename)) ?: 'file', 0, 200);
+        $filename = trim($filename, '. ') === '' ? 'file' : $filename;
+
+        if ($partNames !== []) {
+            $max = (int) config('laravel-page-builder.media.scene_svg.max_bytes', 2 * 1024 * 1024);
+            if (strlen($contents) > $max) {
+                throw new InvalidValueException("'{$filename}' is larger than " . intdiv($max, 1024) . ' KB.');
+            }
+            $import = SceneSvg::import($contents);
+            $names = array_column($import['parts'], 'name');
+            sort($names);
+            sort($partNames);
+            if ($names !== $partNames) {
+                throw new InvalidValueException("The parts of '{$filename}' do not match its drawing.");
+            }
+            return $this->storeScene($import, $filename, $attributes, $disk);
+        }
+
+        $directory = sys_get_temp_dir() . '/lpb-media-' . bin2hex(random_bytes(8));
+        mkdir($directory, 0700, true);
+        $path = "{$directory}/{$filename}";
+        try {
+            file_put_contents($path, $contents);
+            return $this->upload(new File($path), $attributes, $disk);
+        } finally {
+            @unlink($path);
+            @rmdir($directory);
+        }
+    }
+
+    /**
+     * A record on a disk whose file has this sha256 (and these parts), to
+     * reuse instead of storing the same file again.
+     *
+     * @param string[] $partNames
+     */
+    public function findSame(string $sha256, int $size, string $mime, array $partNames = [], ?string $disk = null): ?array
+    {
+        $disk = $this->disk($disk);
+        sort($partNames);
+        foreach ($this->media->getByMimeType($mime) as $candidate) {
+            if ($candidate['disk'] !== $disk || (int) $candidate['size'] !== $size) {
+                continue;
+            }
+            $contents = $this->contents($candidate);
+            if ($contents === null || !hash_equals($sha256, hash('sha256', $contents))) {
+                continue;
+            }
+            $names = array_column($this->parts->all($candidate['id']), 'name');
+            sort($names);
+            if ($names === $partNames) {
+                return $candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The bytes of a record's file, from any disk; null when missing.
+     */
+    public function contents(array $media): ?string
+    {
+        if ($media['disk'] === self::DATABASE) {
+            return $this->contents->get($media['id'], (string) $media['path']);
+        }
+        return $this->diskContents($media['disk'], (string) $media['path']);
+    }
+
+    /**
+     * The bytes of a part's file, from any disk; null when missing.
+     */
+    public function partContents(array $media, array $part): ?string
+    {
+        if ($media['disk'] === self::DATABASE) {
+            return $this->parts->contents($media['id'], $part['name'], (string) $part['path']);
+        }
+        return $this->diskContents($media['disk'], (string) $part['path']);
+    }
+
+    private function diskContents(string $disk, string $path): ?string
+    {
+        try {
+            return $this->files->disk($disk)->get($path);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Store an imported scene SVG: one record, one part per layer.
+     */
+    private function storeScene(array $import, string $filename, array $attributes, string $disk): array
+    {
         $path = $this->newPath('image/svg+xml', $disk);
         $parts = $this->partRows($import, $path, $disk);
 
         $record = [
             'disk' => $disk,
             'path' => $path,
-            'filename' => $this->clientName($file),
+            'filename' => $filename,
             'mime_type' => 'image/svg+xml',
             'size' => strlen($import['svg']),
             'meta' => array_merge(self::size($import), array_intersect_key((array) ($attributes['meta'] ?? []), array_flip(['alt', 'title', 'caption']))),
@@ -166,24 +281,24 @@ class MediaStorage
                 $this->media->delete($media['id']);
                 throw $e;
             }
-        } else {
-            $paths = [$path, ...array_column($parts, 'path')];
-            try {
-                $this->writeSceneFiles($disk, $path, $import['svg'], $parts);
-                $media = $this->media->create($record);
-                try {
-                    $this->parts->replace($media['id'], $parts);
-                } catch (Throwable $e) {
-                    $this->media->delete($media['id']);
-                    throw $e;
-                }
-            } catch (Throwable $e) {
-                $this->files->disk($disk)->delete($paths);
-                throw $e;
-            }
+            return $media;
         }
 
-        return ['media' => $media, 'scene' => SceneSvg::scene($import, $media['id'])];
+        $paths = [$path, ...array_column($parts, 'path')];
+        try {
+            $this->writeSceneFiles($disk, $path, $import['svg'], $parts);
+            $media = $this->media->create($record);
+            try {
+                $this->parts->replace($media['id'], $parts);
+            } catch (Throwable $e) {
+                $this->media->delete($media['id']);
+                throw $e;
+            }
+        } catch (Throwable $e) {
+            $this->files->disk($disk)->delete($paths);
+            throw $e;
+        }
+        return $media;
     }
 
     /**

@@ -21,6 +21,17 @@ interface RevisionRepositoryInterface
     public function record(string $type, string|int $id, array $payload, int $treeVersion, ?string $createdBy = null): array;
 
     /**
+     * Store a revision brought from elsewhere, e.g. a page package (ADR 21).
+     *
+     * @param string $type
+     * @param string|int $id Entity identifier
+     * @param array $revision payload and tree_version; optional id (kept), created_by and created_at
+     * @return array The stored revision
+     * @throws \Andmarruda\Lpb\Exceptions\InvalidValueException When the given id already exists
+     */
+    public function insert(string $type, string|int $id, array $revision): array;
+
+    /**
      * A revision of an entity.
      *
      * @param string $type

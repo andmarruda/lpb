@@ -25,7 +25,8 @@
         "mockery/mockery": "^1.6"
     },
     "suggest": {
-        "mongodb/laravel-mongodb": "Required when using MongoDB as the database driver (^5.0)"
+        "mongodb/laravel-mongodb": "Required when using MongoDB as the database driver (^5.0)",
+        "ext-zip": "Page packages as zip files (ADR 21); without it, packages are directories"
     },
     "autoload-dev": {
         "psr-4": {

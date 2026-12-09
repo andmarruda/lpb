@@ -6,6 +6,8 @@ use Andmarruda\Lpb\Console\DesignBumpCommand;
 use Andmarruda\Lpb\Console\InstallMongoCommand;
 use Andmarruda\Lpb\Console\LivePruneCommand;
 use Andmarruda\Lpb\Console\MakeWidgetCommand;
+use Andmarruda\Lpb\Console\PageExportCommand;
+use Andmarruda\Lpb\Console\PageImportCommand;
 use Andmarruda\Lpb\Console\TypesCommand;
 use Andmarruda\Lpb\Console\UpgradeContentCommand;
 use Andmarruda\Lpb\Console\WidgetsSchemaCommand;
@@ -130,6 +132,8 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
                 InstallMongoCommand::class,
                 LivePruneCommand::class,
                 MakeWidgetCommand::class,
+                PageExportCommand::class,
+                PageImportCommand::class,
                 TypesCommand::class,
                 UpgradeContentCommand::class,
                 WidgetsSchemaCommand::class,

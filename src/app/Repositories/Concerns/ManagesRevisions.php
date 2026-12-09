@@ -6,6 +6,7 @@ use Andmarruda\Lpb\Exceptions\InvalidRelationException;
 use Andmarruda\Lpb\Exceptions\InvalidValueException;
 use Andmarruda\Lpb\ValueObjects\PublishState;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
 /**
  * Revision storage shared by both drivers; expects a $model property.
@@ -38,6 +39,37 @@ trait ManagesRevisions
             'tree_version' => $treeVersion,
             'created_by' => $createdBy,
         ])->toArray();
+    }
+
+    /**
+     * Store a revision brought from elsewhere, e.g. a page package (ADR 21).
+     *
+     * @param string $type
+     * @param string|int $id Entity identifier
+     * @param array $revision payload and tree_version; optional id (kept), created_by and created_at
+     * @return array The stored revision as array
+     */
+    public function insert(string $type, string|int $id, array $revision): array
+    {
+        $revisionId = isset($revision['id']) ? (string) $revision['id'] : null;
+        if ($revisionId !== null && $this->model->newQuery()->whereKey($revisionId)->exists()) {
+            throw new InvalidValueException("Revision '{$revisionId}' already exists.");
+        }
+
+        $model = $this->model->newInstance();
+        $model->forceFill(array_filter([
+            'id' => $revisionId,
+            'created_at' => isset($revision['created_at']) ? Carbon::parse($revision['created_at']) : null,
+        ], fn ($value) => $value !== null) + [
+            'revisionable_type' => $type,
+            'revisionable_id' => (string) $id,
+            'payload' => $revision['payload'],
+            'status' => PublishState::Published,
+            'tree_version' => (int) ($revision['tree_version'] ?? 0),
+            'created_by' => $revision['created_by'] ?? null,
+        ])->save();
+
+        return $model->toArray();
     }
 
     /**

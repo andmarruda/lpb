@@ -1,0 +1,68 @@
+{
+    "id": "01JX00000000000000000000R1",
+    "tree_version": 4,
+    "created_by": "7",
+    "created_at": "2026-12-01T10:00:00Z",
+    "payload": {
+        "format_version": 1,
+        "page": {
+            "id": "9b2f6c1e-4d3a-4f5b-8c7d-1a2b3c4d5e6f",
+            "slug": "landing",
+            "title": "Landing",
+            "seo": {
+                "title": "Landing",
+                "description": "A landing page"
+            },
+            "metatags": [
+                {
+                    "name": "author",
+                    "content": "Lpb"
+                }
+            ]
+        },
+        "template": null,
+        "tree_version": 4,
+        "revision_id": null,
+        "design_version": null,
+        "blocks": [
+            {
+                "id": "01JX0000000000000000000001",
+                "type": "flex",
+                "styles": [],
+                "children": [
+                    {
+                        "id": "01JX0000000000000000000003",
+                        "type": "grid",
+                        "styles": [],
+                        "children": [],
+                        "widgets": [
+                            {
+                                "id": "01JX0000000000000000000004",
+                                "widget": "text",
+                                "schema_version": 1,
+                                "config": {
+                                    "body": "<p>Hello</p>"
+                                },
+                                "styles": []
+                            }
+                        ]
+                    }
+                ],
+                "widgets": [
+                    {
+                        "id": "01JX0000000000000000000002",
+                        "widget": "hero",
+                        "schema_version": 1,
+                        "config": {
+                            "title": "Welcome",
+                            "image": {
+                                "$media": "m1"
+                            }
+                        },
+                        "styles": []
+                    }
+                ]
+            }
+        ]
+    }
+}

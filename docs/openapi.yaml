@@ -167,6 +167,34 @@ paths:
       responses:
         '201': { $ref: '#/components/responses/PageDetail' }
         '422': { $ref: '#/components/responses/Invalid' }
+  /editor/pages/import:
+    post:
+      tags: [editor]
+      summary: Import a page package (ADR 21) as a new page
+      description: |
+        The package is checked (checksums, format, widget versions no newer than the
+        installed ones), older widget configs are upgraded, the media are stored and
+        the page, tree, SEO, metatags and published revision are stored and validated
+        like a normal save. New ids for the page, nodes, revisions and media unless
+        keep_ids. A taken slug fails unless slug is given. A package with a published
+        revision also needs the lpb.publish Gate, unless draft is set.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: 'A package zip of at most limits.max_package_mb (default 200 MB)' }
+                slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', description: Slug of the new page }
+                keep_ids: { type: boolean, description: 'Keep the page, node and revision ids; fails if any exists' }
+                draft: { type: boolean, description: Import unpublished }
+                reuse_media: { type: boolean, description: Reuse a media record on the target disk with the same sha256 }
+      responses:
+        '201': { $ref: '#/components/responses/PageDetail' }
+        '403': { description: Missing lpb.edit, or lpb.publish for a published package }
+        '422': { $ref: '#/components/responses/Invalid' }
   /editor/pages/{page}:
     parameters: [{ $ref: '#/components/parameters/Page' }]
     get:
@@ -341,6 +369,34 @@ paths:
         '200': { $ref: '#/components/responses/WorkingTree' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /editor/pages/{page}/export:
+    parameters: [{ $ref: '#/components/parameters/Page' }]
+    post:
+      tags: [editor]
+      summary: Download the page as a package zip (ADR 21)
+      description: |
+        manifest.json, page.json, tree.json (working tree), published.json (the
+        published revision), revisions/*.json (with_revisions) and media/<key>/file
+        with media/<key>/parts/* for the media the trees use. Media references are
+        rewritten to package keys ({"$media": "m1"}). Fails with 422 when a widget
+        holds a media reference outside a field marked "x-lpb-media", naming the node
+        and path. Needs the PHP zip extension.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                with_revisions: { type: boolean, description: Add the revision history }
+                working_only: { type: boolean, description: Leave the published revision out }
+      responses:
+        '200':
+          description: The package
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
   /editor/pages/{page}/preview-token:
     parameters: [{ $ref: '#/components/parameters/Page' }]
     post:
@@ -735,7 +791,7 @@ components:
         version: { type: integer }
         label: { type: string }
         category: { type: [string, 'null'] }
-        schema: { type: object, description: 'JSON Schema 2020-12; fields may carry x-lpb-type: media | link | richText' }
+        schema: { type: object, description: 'JSON Schema 2020-12; fields may carry x-lpb-type: media | link | richText; media fields also carry x-lpb-media: true (ADR 21)' }
     Template:
       type: object
       properties:

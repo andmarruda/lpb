@@ -1,0 +1,43 @@
+{
+    "format_version": 1,
+    "blocks": [
+        {
+            "id": "01JX0000000000000000000001",
+            "type": "flex",
+            "styles": [],
+            "children": [
+                {
+                    "id": "01JX0000000000000000000003",
+                    "type": "grid",
+                    "styles": [],
+                    "children": [],
+                    "widgets": [
+                        {
+                            "id": "01JX0000000000000000000004",
+                            "widget": "text",
+                            "schema_version": 1,
+                            "config": {
+                                "body": "<p>Hello</p>"
+                            },
+                            "styles": []
+                        }
+                    ]
+                }
+            ],
+            "widgets": [
+                {
+                    "id": "01JX0000000000000000000002",
+                    "widget": "hero",
+                    "schema_version": 1,
+                    "config": {
+                        "title": "Welcome back",
+                        "image": {
+                            "$media": "m1"
+                        }
+                    },
+                    "styles": []
+                }
+            ]
+        }
+    ]
+}

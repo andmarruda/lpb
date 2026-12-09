@@ -21,7 +21,7 @@ trait ManagesPageState
     /**
      * Create a page; pages start as drafts.
      *
-     * @param array $data The page data
+     * @param array $data The page data; an "id" is kept (page packages, ADR 21)
      * @return array The created page as array
      * @throws InvalidValueException When the data sets a status other than draft
      */
@@ -32,7 +32,24 @@ trait ManagesPageState
             throw new InvalidValueException('Pages are created as drafts; publish them through the publishing service.');
         }
 
-        return parent::create($data);
+        if (!isset($data['id'])) {
+            return parent::create($data);
+        }
+        $page = $this->model->newInstance();
+        $page->forceFill(['id' => (string) $data['id']])->fill(array_diff_key($data, ['id' => true]))->save();
+        return $this->find((string) $data['id']);
+    }
+
+    /**
+     * Set tree_version, e.g. to the source page's when importing a package.
+     *
+     * @param string|int $id
+     * @param int $version
+     * @return void
+     */
+    public function setTreeVersion(string|int $id, int $version): void
+    {
+        $this->model->newQuery()->whereKey($id)->update(['tree_version' => max(0, $version)]);
     }
 
     /**
