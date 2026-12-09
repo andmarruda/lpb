@@ -91,7 +91,7 @@ final class MediaReferences
      * Replace every reference with what $map returns for it.
      *
      * @param mixed $value
-     * @param callable(array $reference, string $path): array $map
+     * @param callable(array $reference, string $path): ?array $map Null removes the reference
      * @param string $path
      * @return mixed
      */
@@ -103,17 +103,23 @@ final class MediaReferences
         if (self::isReference($value)) {
             return $map($value, $path);
         }
+        $list = array_is_list($value);
         foreach ($value as $key => $item) {
-            $value[$key] = self::rewrite($item, $map, JsonPointer::append($path, $key));
+            $rewritten = self::rewrite($item, $map, JsonPointer::append($path, $key));
+            if ($rewritten === null && is_array($item) && self::isReference($item)) {
+                unset($value[$key]);
+            } else {
+                $value[$key] = $rewritten;
+            }
         }
-        return $value;
+        return $list ? array_values($value) : $value;
     }
 
     /**
      * Call $visit for each widget instance of nested blocks.
      *
      * @param array $blocks
-     * @param callable(array $instance, string $path): array $visit Returns the instance to keep
+     * @param callable(array $instance, string $path): ?array $visit Returns the instance to keep, or null to drop it
      * @param string $path JSON pointer of the blocks
      * @return array The blocks with the returned instances
      */
@@ -121,8 +127,15 @@ final class MediaReferences
     {
         foreach ($blocks as $index => $block) {
             $at = JsonPointer::append($path, $index);
+            $widgets = [];
             foreach ($block['widgets'] ?? [] as $w => $instance) {
-                $block['widgets'][$w] = $visit($instance, JsonPointer::append($at, 'widgets', $w));
+                $kept = $visit($instance, JsonPointer::append($at, 'widgets', $w));
+                if ($kept !== null) {
+                    $widgets[] = $kept;
+                }
+            }
+            if (isset($block['widgets'])) {
+                $block['widgets'] = $widgets;
             }
             $block['children'] = self::eachWidget($block['children'] ?? [], $visit, JsonPointer::append($at, 'children'));
             $blocks[$index] = $block;

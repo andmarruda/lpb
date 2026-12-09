@@ -107,6 +107,12 @@ trait ManagesPageState
         return true;
     }
 
+    public function discard(string|int $id): bool
+    {
+        $page = $this->model->find($id);
+        return $page !== null && $this->deleteRecord($page);
+    }
+
     /**
      * Delete a page record (drivers may remove dependent rows first).
      *

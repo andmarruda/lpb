@@ -56,6 +56,16 @@ interface RevisionRepositoryInterface
     public function prune(string $type, string|int $id, int $keep, string|array|null $protectedId = null, ?array $locales = null): int;
 
     /**
+     * Delete given revisions of an entity, e.g. those a failed import wrote.
+     *
+     * @param string $type
+     * @param string|int $id
+     * @param array<int, string> $revisionIds
+     * @return int Number of revisions deleted
+     */
+    public function forget(string $type, string|int $id, array $revisionIds): int;
+
+    /**
      * Revisions of an entity, newest first.
      *
      * @param string $type

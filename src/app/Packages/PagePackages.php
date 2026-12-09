@@ -26,6 +26,7 @@ use Andmarruda\Lpb\ValueObjects\SEO;
 use Andmarruda\Lpb\ValueObjects\Slug;
 use Andmarruda\Lpb\Widgets\WidgetRegistry;
 use Composer\InstalledVersions;
+use Closure;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Carbon;
@@ -51,6 +52,17 @@ use ZipArchive;
 class PagePackages
 {
     private const TYPE = PageRepositoryInterface::REVISION_TYPE;
+
+    /** Which existing media imports may reuse: the host's scope (Lpb::reusableMediaUsing). */
+    private static ?Closure $reusableMedia = null;
+
+    /**
+     * @param callable(array $candidate, array $entry): bool|null $filter
+     */
+    public function reusableMediaUsing(?callable $filter): void
+    {
+        self::$reusableMedia = $filter === null ? null : Closure::fromCallable($filter);
+    }
 
     public function __construct(
         private PageRepositoryInterface $pages,
@@ -218,6 +230,8 @@ class PagePackages
                 $revisions[$index]['payload']['blocks'] = self::renumber($revision['payload']['blocks'], $nodes);
                 $revisions[$index]['id'] = null;
                 $revisions[$index]['created_at'] = null;
+                // Ids of the source installation's users mean nothing here
+                $revisions[$index]['created_by'] = null;
             }
             foreach ($locales as $index => $locale) {
                 $locales[$index]['translations'] = Translations::renumber($locale['translations'], $nodes);
@@ -225,14 +239,25 @@ class PagePackages
                     $locales[$index]['published']['payload']['blocks'] = self::renumber($locale['published']['payload']['blocks'], $nodes);
                     $locales[$index]['published']['id'] = null;
                     $locales[$index]['published']['created_at'] = null;
+                    $locales[$index]['published']['created_by'] = null;
                 }
             }
         }
-        // Fail before any file is written
+        // Fail before any file is written: the working tree, and every
+        // revision, since rollback may serve any of them
         TreeValidator::make()->validate(['blocks' => $working]);
+        foreach ($revisions as $revision) {
+            self::validateRevision($revision['payload']['blocks'], $revision['file']);
+        }
+        foreach ($locales as $locale) {
+            if ($locale['published'] !== null) {
+                self::validateRevision($locale['published']['payload']['blocks'], $locale['file']);
+            }
+        }
 
         $created = [];
         $pageCreated = null;
+        $inserted = [];
         try {
             $media = [];
             foreach ($manifest['media'] as $key => $entry) {
@@ -250,12 +275,13 @@ class PagePackages
                 }
             }
 
-            $store = function () use ($source, $slug, $ownLocale, $pageId, $working, $revisions, $published, $locales, $media, $options, &$pageCreated) {
+            $store = function () use ($source, $slug, $ownLocale, $pageId, $working, $revisions, $published, $locales, $media, $options, &$pageCreated, &$inserted) {
                 $page = $this->pages->create(array_filter(['id' => $pageId, 'title' => (string) ($source['title'] ?? $slug), 'slug' => $slug, 'locale' => $ownLocale], fn ($value) => $value !== null));
                 $pageCreated = $id = (string) $page['id'];
-                $template = $this->attachTemplate($source['template'] ?? null, $id);
 
+                // The tree first: attaching a template moves tree_version
                 $this->trees->saveTree($id, ['blocks' => $working], 0);
+                $this->attachTemplate($source['template'] ?? null, $id);
                 if (!empty($source['seo']) && is_array($source['seo'])) {
                     $this->pages->setSeo($id, SEO::fromArray($source['seo']));
                 }
@@ -265,15 +291,12 @@ class PagePackages
                     }
                 }
 
+                // Revisions keep only their blocks from the package; the page
+                // part comes from the page as stored, as a publish builds it
+                $base = $this->trees->getWorkingTree($id);
                 $servedId = null;
                 foreach ($revisions as $revision) {
-                    $payload = $revision['payload'];
-                    if ($revision['published']) {
-                        // Served to visitors: valid now, like a save
-                        $payload['blocks'] = TreeValidator::make()->validate(['blocks' => $payload['blocks']]);
-                    }
-                    $payload['page'] = array_merge((array) ($payload['page'] ?? []), ['id' => $id, 'slug' => $slug]);
-                    $payload['template'] = $template;
+                    $payload = self::payload($base, $revision, $ownLocale);
                     $stored = $this->revisions->insert(self::TYPE, $id, [
                         'id' => $revision['id'],
                         'payload' => $payload,
@@ -281,6 +304,7 @@ class PagePackages
                         'created_by' => $revision['created_by'],
                         'created_at' => $revision['created_at'],
                     ]);
+                    $inserted[] = (string) $stored['id'];
                     if ($revision['published']) {
                         $servedId = (string) $stored['id'];
                     }
@@ -288,7 +312,7 @@ class PagePackages
                 if ($published !== null && $servedId !== null) {
                     $this->pages->setPublication($id, PublishState::Published, $servedId);
                 }
-                $this->storeLocales($id, $slug, $template, $locales);
+                $this->storeLocales($id, $base, $locales, $inserted);
                 if (is_int($source['tree_version'] ?? null) && $source['tree_version'] > 0) {
                     $this->pages->setTreeVersion($id, $source['tree_version']);
                 }
@@ -302,7 +326,7 @@ class PagePackages
 
             $page = $this->usesMongo() ? $store() : (new SqlPage())->getConnection()->transaction($store);
         } catch (Throwable $e) {
-            $this->undo($this->usesMongo() ? $pageCreated : null, $created);
+            $this->undo($this->usesMongo() ? $pageCreated : null, $this->usesMongo() ? $inserted : [], $created);
             throw $e;
         }
 
@@ -321,13 +345,21 @@ class PagePackages
     /**
      * Upgrade the configs of a tree to the installed widget versions,
      * check every media reference is marked and give each media a key.
+     *
+     * A revision is exported as delivery serves it ($served): widgets no
+     * longer registered are left out and references to deleted media are
+     * removed. The
+     * working tree must be whole, since it is what editors see.
      */
-    private function prepareExport(array $blocks, string $file, ExportState $export): array
+    private function prepareExport(array $blocks, string $file, ExportState $export, bool $served = false): array
     {
-        return MediaReferences::eachWidget(PageTree::upgrade($blocks), function (array $instance, string $path) use ($file, $export) {
+        return MediaReferences::eachWidget(PageTree::upgrade($blocks), function (array $instance, string $path) use ($file, $export, $served) {
             $name = (string) ($instance['widget'] ?? '');
-            $definition = $this->widgets->get($name)
-                ?? throw new PagePackageException("Widget '{$name}' of node {$instance['id']} in {$file} is not registered.");
+            $definition = $this->widgets->get($name);
+            if ($definition === null && $served) {
+                return null;
+            }
+            $definition ?? throw new PagePackageException("Widget '{$name}' of node {$instance['id']} in {$file} is not registered.");
             $export->widgets[$name] = $definition->version;
 
             $config = $instance['config'] ?? [];
@@ -335,12 +367,13 @@ class PagePackages
                 MediaReferences::marked($this->widgets->schema($name), $config),
                 array_map('strval', $definition->mediaReferences(is_array($config) ? $config : [])),
             );
-            $instance['config'] = MediaReferences::rewrite($config, function (array $reference, string $at) use ($instance, $name, $path, $file, $allowed, $export) {
+            $instance['config'] = MediaReferences::rewrite($config, function (array $reference, string $at) use ($instance, $name, $path, $file, $allowed, $export, $served) {
                 $where = "node {$instance['id']} (widget '{$name}') at {$path}/config{$at} in {$file}";
                 if (!in_array($at, $allowed, true)) {
                     throw new PagePackageException("Unmarked media reference: {$where}. Build the field with Schema::media(), mark it \"x-lpb-media\": true, or return its path from mediaReferences().");
                 }
-                return ['$media' => $this->mediaKey($reference['$media'], $where, $export)] + (isset($reference['part']) ? ['part' => $reference['part']] : []);
+                $key = $this->mediaKey($reference['$media'], $where, $export, $served);
+                return $key === null ? null : ['$media' => $key] + (isset($reference['part']) ? ['part' => $reference['part']] : []);
             });
             return $instance;
         });
@@ -349,7 +382,7 @@ class PagePackages
     private function exportRevision(array $revision, string $file, ExportState $export): array
     {
         $payload = (array) $revision['payload'];
-        $payload['blocks'] = $this->prepareExport((array) ($payload['blocks'] ?? []), $file, $export);
+        $payload['blocks'] = $this->prepareExport((array) ($payload['blocks'] ?? []), $file, $export, true);
 
         return [
             'id' => (string) $revision['id'],
@@ -360,7 +393,10 @@ class PagePackages
         ];
     }
 
-    private function mediaKey(int|string $id, string $where, ExportState $export): string
+    /**
+     * @param bool $orNull A deleted media gives null instead of failing
+     */
+    private function mediaKey(int|string $id, string $where, ExportState $export, bool $orNull = false): ?string
     {
         if (isset($export->keys[(string) $id])) {
             return $export->keys[(string) $id];
@@ -371,6 +407,9 @@ class PagePackages
             $record = null;
         }
         if ($record === null) {
+            if ($orNull) {
+                return null;
+            }
             throw new PagePackageException("Media {$id} referenced by {$where} does not exist.");
         }
         if ($export->options->mediaFilter !== null && !($export->options->mediaFilter)($record)) {
@@ -478,7 +517,9 @@ class PagePackages
         }
 
         if ($options->reuseMedia) {
-            $same = $this->storage->findSame((string) $entry['sha256'], strlen($contents), (string) ($entry['mime_type'] ?? ''), $parts);
+            $filter = $options->reusableMedia ?? self::$reusableMedia;
+            $same = $this->storage->findSame((string) $entry['sha256'], strlen($contents), (string) ($entry['mime_type'] ?? ''), $parts, null,
+                $filter === null ? null : fn (array $candidate): bool => (bool) $filter($candidate, $entry));
             if ($same !== null) {
                 return $same;
             }
@@ -653,7 +694,7 @@ class PagePackages
      * Write the language versions of an imported page, with their
      * published revisions.
      */
-    private function storeLocales(string $pageId, string $slug, ?array $template, array $locales): void
+    private function storeLocales(string $pageId, array $base, array $locales, array &$inserted): void
     {
         $repository = $this->localeRepository();
         if ($repository === null || $locales === []) {
@@ -666,12 +707,11 @@ class PagePackages
                 continue;
             }
 
-            $payload = $locale['published']['payload'];
-            $payload['blocks'] = TreeValidator::make()->validate(['blocks' => $payload['blocks']]);
-            $payload['page'] = array_merge((array) ($payload['page'] ?? []), ['id' => $pageId, 'slug' => $locale['fields']['slug']]);
-            $payload['template'] = $template;
-            $payload['locale'] = $locale['locale'];
-            $payload['dir'] = Locale::dir($locale['locale']);
+            // As a language publish builds it: the page's fields, then the language's
+            $payload = self::payload($base, $locale['published'], $locale['locale']);
+            $payload['page']['slug'] = $locale['fields']['slug'];
+            $payload['page']['title'] = $locale['fields']['title'] ?? $base['page']['title'];
+            $payload['page']['seo'] = $locale['fields']['seo'] ?? ($base['page']['seo'] ?? null);
             $stored = $this->revisions->insert(self::TYPE, $pageId, [
                 'id' => $locale['published']['id'],
                 'locale' => $locale['locale'],
@@ -680,6 +720,7 @@ class PagePackages
                 'created_by' => $locale['published']['created_by'],
                 'created_at' => $locale['published']['created_at'],
             ]);
+            $inserted[] = (string) $stored['id'];
             $repository->setPublication($pageId, $locale['locale'], PublishState::Published, (string) $stored['id'], $locale['published']['tree_version'],
                 $locale['in_sync'] ? $row['translations_version'] : $row['translations_version'] - 1);
         }
@@ -698,30 +739,55 @@ class PagePackages
         return $this->localeRepository() === null ? null : Container::getInstance()->make(PageLocales::class);
     }
 
-    private function attachTemplate(mixed $slug, string $pageId): ?array
+    private function attachTemplate(mixed $slug, string $pageId): void
     {
         if (!is_string($slug) || $slug === '') {
-            return null;
+            return;
         }
         $template = $this->templates->findBySlug($slug);
-        if ($template === null || !$this->templates->attachToPage($template['id'], $pageId)) {
-            return null;
+        if ($template !== null) {
+            $this->templates->attachToPage($template['id'], $pageId);
         }
-        return ['id' => (string) $template['id'], 'slug' => $template['slug']];
+    }
+
+    /**
+     * A stored revision payload: the working snapshot of the imported page
+     * (page fields, template) with the revision's validated blocks.
+     */
+    private static function payload(array $base, array $revision, string $locale): array
+    {
+        $payload = $base;
+        $payload['blocks'] = TreeValidator::make()->validate(['blocks' => $revision['payload']['blocks']]);
+        $payload['tree_version'] = $revision['tree_version'];
+        $payload['locale'] = $locale;
+        $payload['dir'] = Locale::dir($locale);
+        return $payload;
+    }
+
+    private static function validateRevision(array $blocks, string $file): void
+    {
+        try {
+            TreeValidator::make()->validate(['blocks' => $blocks]);
+        } catch (\Andmarruda\Lpb\Exceptions\TreeValidationException $e) {
+            // Paths name the package file, e.g. revisions/0001.json/blocks/0
+            throw new \Andmarruda\Lpb\Exceptions\TreeValidationException(array_map(fn (array $error) => ['path' => "{$file}{$error['path']}"] + $error, $e->errors()));
+        }
     }
 
     /**
      * Remove what a failed import wrote outside a transaction.
      *
      * @param string|null $pageId A page to delete (MongoDB)
+     * @param array<int, string> $revisionIds Revisions this import wrote (MongoDB); never others of the same page id
      * @param array $media Media records to delete
      */
-    private function undo(?string $pageId, array $media): void
+    private function undo(?string $pageId, array $revisionIds, array $media): void
     {
         if ($pageId !== null) {
             try {
-                $this->revisions->prune(self::TYPE, $pageId, 0);
-                $this->pages->delete($pageId);
+                $this->revisions->forget(self::TYPE, $pageId, $revisionIds);
+                // Nobody heard of this page: no PageDeleted
+                $this->pages->discard($pageId);
             } catch (Throwable) {
                 // Keep the original error
             }
@@ -760,7 +826,36 @@ class PagePackages
         if (!is_array($blocks) || !array_is_list($blocks)) {
             throw new PagePackageException("{$file} has no blocks.");
         }
+        self::assertShape($blocks, $file, '/blocks');
         return $blocks;
+    }
+
+    /**
+     * Blocks are objects whose widgets and children are lists of objects:
+     * anything else is refused here, before the tree is walked.
+     */
+    private static function assertShape(array $blocks, string $file, string $path): void
+    {
+        foreach ($blocks as $index => $block) {
+            $at = "{$path}/{$index}";
+            if (!is_array($block) || array_is_list($block) && $block !== []) {
+                throw new PagePackageException("Invalid block at {$at} in {$file}.");
+            }
+            foreach (['widgets', 'children'] as $list) {
+                if (!array_key_exists($list, $block)) {
+                    continue;
+                }
+                if (!is_array($block[$list]) || !array_is_list($block[$list])) {
+                    throw new PagePackageException("Invalid {$list} at {$at}/{$list} in {$file}.");
+                }
+            }
+            foreach ($block['widgets'] ?? [] as $w => $instance) {
+                if (!is_array($instance) || array_is_list($instance) && $instance !== []) {
+                    throw new PagePackageException("Invalid widget instance at {$at}/widgets/{$w} in {$file}.");
+                }
+            }
+            self::assertShape($block['children'] ?? [], $file, "{$at}/children");
+        }
     }
 
     private static function status(array $page): PublishState

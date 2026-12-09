@@ -73,6 +73,19 @@ class Lpb
     }
 
     /**
+     * Which existing media an import may reuse (ADR 21, reuse_media). lpb
+     * matches files by content only; scoping them to a tenant, site or owner
+     * is the host's call, made here. Without a callback any identical media
+     * on the disk may be reused.
+     *
+     * @param callable(array $candidate, array $entry): bool|null $filter The existing media record and the package's media entry (filename, mime_type, meta, collection); null removes the filter
+     */
+    public function reusableMediaUsing(?callable $filter): void
+    {
+        $this->packages()->reusableMediaUsing($filter);
+    }
+
+    /**
      * View flow (ADR 12): render the template's shell view with the
      * published payload as $lpb; the frontend mounts the page from the
      * embedded payload.

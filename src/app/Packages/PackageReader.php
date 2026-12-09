@@ -92,7 +92,11 @@ final class PackageReader
             $contents = $this->zip->getFromName($name);
         } else {
             $path = "{$this->file->path}/{$name}";
-            $contents = is_file($path) && !is_link($path) ? file_get_contents($path) : false;
+            // No link anywhere on the way may lead out of the package
+            $root = realpath($this->file->path);
+            $real = realpath($path);
+            $inside = $root !== false && $real !== false && str_starts_with($real, $root . DIRECTORY_SEPARATOR);
+            $contents = $inside && is_file($real) && !is_link($path) ? file_get_contents($real) : false;
         }
         if ($contents === false) {
             throw new PagePackageException("'{$name}' is missing from the package.");

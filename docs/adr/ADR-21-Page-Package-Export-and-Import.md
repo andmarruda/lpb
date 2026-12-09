@@ -159,3 +159,13 @@ The format is the same for the SQL and MongoDB drivers. A page exported from one
 - **API.** `POST editor/pages/{page}/export` takes `with_revisions` and `working_only`, and needs `lpb.edit`. `POST editor/pages/import` takes `file`, `slug`, `keep_ids`, `draft` and `reuse_media`, and needs `lpb.edit`. A package with a published revision also needs `lpb.publish`, unless it is imported as a draft, because the import publishes the page. `limits.max_package_mb` (default 200) limits both the upload and the unpacked size of a zip.
 - **Zip.** `ext-zip` is in composer `suggest`, not `require`: directory packages work without it. The Docker test images install it.
 - **Tests.** `Andmarruda\Lpb\Testing\AssertsPackageRoundTrip::assertPackageRoundTrip($widget, $config)` lets widget authors run the round trip. The shared scenario runs on both drivers, and one fixture package (`tests/Fixtures/Packages/landing`) is imported and exported again on each, which checks that the format does not depend on the driver.
+
+### Review fixes
+
+- Revisions keep only their blocks from a package. Their page part (title, SEO, metatags, template) is rebuilt from the page as stored, the way a publish builds it. Every revision is validated before anything is written, history included, since rollback can serve any of them; errors name the file (`revisions/0001.json/blocks/...`).
+- The tree is saved before the template is attached, so packages that name a template import.
+- Without `keepIds`, revision authors are cleared: user ids of another installation mean nothing here.
+- A failed import on MongoDB deletes only the revisions it wrote, and removes the page without `PageDeleted` (`PageRepositoryInterface::discard()`), since nobody heard of it.
+- Media reuse matches by content only. Which existing media an import may reuse (a tenant's, a site's) is the host's decision: `Lpb::reusableMediaUsing(fn (array $candidate, array $entry): bool)` or `ImportOptions::reusableMedia()`. lpb decides no scope; without a filter any identical file on the disk may be reused.
+- Revisions are exported as delivery serves them: widgets no longer registered are left out and references to deleted media are removed. The working tree must still be whole.
+- Malformed blocks are refused as invalid packages (422), and directory packages refuse any path whose real location is outside the package.

@@ -8,7 +8,9 @@ use Andmarruda\Lpb\Contracts\PageRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PublishingServiceInterface;
 use Andmarruda\Lpb\Contracts\RevisionRepositoryInterface;
+use Andmarruda\Lpb\Contracts\TemplateRepositoryInterface;
 use Andmarruda\Lpb\Delivery\PageDeliveryService;
+use Andmarruda\Lpb\Events\PageDeleted;
 use Andmarruda\Lpb\Events\PagePackageImported;
 use Andmarruda\Lpb\Exceptions\PagePackageException;
 use Andmarruda\Lpb\Exceptions\TreeValidationException;
@@ -130,6 +132,19 @@ trait PagePackageScenario
             array_push($ids, ...array_column($block['widgets'], 'id'), ...$this->nodeIds($block['children']));
         }
         return $ids;
+    }
+
+    /**
+     * Change a JSON file of a directory package, keeping its checksum right.
+     */
+    private function editPackage(string $dir, string $name, callable $change): void
+    {
+        $data = $change(json_decode(file_get_contents("{$dir}/{$name}"), true));
+        $bytes = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        file_put_contents("{$dir}/{$name}", $bytes);
+        $manifest = json_decode(file_get_contents("{$dir}/manifest.json"), true);
+        $manifest['checksums'][$name] = hash('sha256', $bytes);
+        file_put_contents("{$dir}/manifest.json", json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
     }
 
     private function counts(): array
@@ -539,5 +554,196 @@ trait PagePackageScenario
             return ['manifest' => $manifest, 'files' => $files];
         };
         $this->assertEquals($read($fixture), $read($path));
+    }
+
+    /**
+     * Test a package naming a template that exists here imports with it attached
+     */
+    public function test_template_is_attached_on_import(): void
+    {
+        $templates = app(TemplateRepositoryInterface::class);
+        $template = $templates->create(['name' => 'Site', 'slug' => 'site', 'view_path' => 'lpb::shell']);
+        $source = $this->sourcePage(['title' => 'Hi'], 'landing', false);
+        $templates->attachToPage($template['id'], $source['id']);
+        app(PublishingServiceInterface::class)->publish((string) $source['id']);
+
+        $page = $this->packages()->import($this->packages()->export((string) $source['id'], null, $this->packagePath()), new ImportOptions(slug: 'copy'));
+
+        $this->assertSame('site', $this->tree($page['id'])['template']['slug']);
+        $this->assertSame('site', app(PageDeliveryService::class)->published('copy')['template']['slug']);
+    }
+
+    /**
+     * Test the published revision keeps only its blocks from the package: page fields come from the stored page
+     */
+    public function test_published_page_fields_come_from_the_page(): void
+    {
+        $source = $this->sourcePage(['title' => 'Hi']);
+        $dir = $this->packagePath();
+        $this->packages()->export((string) $source['id'], null, $dir);
+        $this->editPackage($dir, 'published.json', function (array $revision) {
+            $revision['payload']['page']['title'] = 'Forged';
+            $revision['payload']['page']['seo'] = ['canonical' => 'javascript:alert(1)'];
+            $revision['payload']['extra'] = 'x';
+            return $revision;
+        });
+
+        $this->packages()->import(PackageFile::at($dir), new ImportOptions(slug: 'copy'));
+
+        $served = app(PageDeliveryService::class)->published('copy');
+        $this->assertSame(['Landing', 'copy'], [$served['page']['title'], $served['page']['slug']]);
+        $this->assertStringNotContainsString('javascript', json_encode($served));
+        $this->assertArrayNotHasKey('extra', $served);
+    }
+
+    /**
+     * Test history revisions are validated like the published one, since rollback can serve them
+     */
+    public function test_history_revisions_are_validated(): void
+    {
+        $source = $this->sourcePage(['title' => 'One']);
+        $blocks = $this->tree($source['id'])['blocks'];
+        $blocks[0]['widgets'][0]['config']['title'] = 'Two';
+        app(PageTreeRepositoryInterface::class)->saveTree((string) $source['id'], ['blocks' => $blocks], $this->tree($source['id'])['tree_version']);
+        app(PublishingServiceInterface::class)->publish((string) $source['id']);
+        $dir = $this->packagePath();
+        $this->packages()->export((string) $source['id'], new ExportOptions(withRevisions: true), $dir);
+        $this->editPackage($dir, 'revisions/0001.json', function (array $revision) {
+            $revision['payload']['blocks'][0]['widgets'][0]['config']['title'] = ['not' => 'text'];
+            return $revision;
+        });
+        $counts = $this->counts();
+
+        try {
+            $this->packages()->import(PackageFile::at($dir), new ImportOptions(slug: 'copy', draft: true));
+            $this->fail('The import succeeded');
+        } catch (TreeValidationException $e) {
+            $this->assertStringStartsWith('revisions/0001.json/blocks/0/widgets/0/config/title', $e->errors()[0]['path']);
+        }
+        $this->assertSame($counts, $this->counts());
+    }
+
+    /**
+     * Test a failed keep-ids import leaves revisions it did not write, and announces no deletion
+     */
+    public function test_failed_import_keeps_other_revisions(): void
+    {
+        $source = $this->sourcePage(['title' => 'One']);
+        $id = (string) $source['id'];
+        $path = $this->packagePath();
+        $this->packages()->export($id, new ExportOptions(withRevisions: true), $path);
+        // Deleting a page leaves its revisions; their ids now collide
+        app(PageRepositoryInterface::class)->delete($id);
+        Event::fake([PageDeleted::class]);
+
+        try {
+            $this->packages()->import(PackageFile::at($path), new ImportOptions(keepIds: true));
+            $this->fail('The import succeeded');
+        } catch (\Andmarruda\Lpb\Exceptions\InvalidValueException) {
+        }
+
+        $this->assertCount(1, app(RevisionRepositoryInterface::class)->getFor('page', $id));
+        $this->assertNull(app(PageRepositoryInterface::class)->find($id));
+        Event::assertNotDispatched(PageDeleted::class);
+    }
+
+    /**
+     * Test the host decides which media an import may reuse, globally or per import
+     */
+    public function test_reusable_media_is_scoped_by_the_host(): void
+    {
+        Storage::fake('public');
+        $image = $this->image();
+        $source = $this->sourcePage(['image' => ['$media' => $image['id']]]);
+        $file = $this->packages()->export((string) $source['id'], null, $this->packagePath());
+        $media = count(app(MediaRepositoryInterface::class)->all());
+
+        try {
+            Lpb::reusableMediaUsing(fn (array $candidate, array $entry) => false);
+            $this->packages()->import($file, new ImportOptions(slug: 'copy', reuseMedia: true));
+            $this->assertSame($media + 1, count(app(MediaRepositoryInterface::class)->all()));
+
+            $seen = [];
+            $page = $this->packages()->import($file, (new ImportOptions(slug: 'copy-2', reuseMedia: true))->reusableMedia(function (array $candidate, array $entry) use (&$seen, $image) {
+                $seen[] = $entry['filename'];
+                return (string) $candidate['id'] === (string) $image['id'];
+            }));
+            $this->assertEquals($image['id'], $this->hero($this->tree($page['id'])['blocks'])['image']['$media']);
+            $this->assertContains('logo.png', $seen);
+            $this->assertSame($media + 1, count(app(MediaRepositoryInterface::class)->all()));
+        } finally {
+            Lpb::reusableMediaUsing(null);
+        }
+    }
+
+    /**
+     * Test malformed blocks are refused as invalid packages, not server errors
+     */
+    public function test_malformed_blocks_are_refused(): void
+    {
+        $source = $this->sourcePage(['title' => 'Hi'], 'landing', false);
+        foreach ([[5], [['id' => 'x', 'widgets' => 'x']], [['id' => 'x', 'children' => [['x']]]]] as $blocks) {
+            $dir = $this->packagePath();
+            $this->packages()->export((string) $source['id'], null, $dir);
+            $this->editPackage($dir, 'tree.json', fn (array $tree) => ['blocks' => $blocks] + $tree);
+            try {
+                $this->packages()->import(PackageFile::at($dir), new ImportOptions(slug: 'copy'));
+                $this->fail('The import succeeded');
+            } catch (PagePackageException $e) {
+                $this->assertMatchesRegularExpression('/^Invalid (block|widgets) at \/blocks/', $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Test revision authors are not taken from the package unless ids are kept
+     */
+    public function test_revision_authors_are_not_imported(): void
+    {
+        $source = $this->sourcePage(['title' => 'Hi']);
+        $file = $this->packages()->export((string) $source['id'], null, $this->packagePath());
+
+        $page = $this->packages()->import($file, new ImportOptions(slug: 'copy'));
+
+        $this->assertSame([null], array_column(app(PublishingServiceInterface::class)->revisions((string) $page['id']), 'created_by'));
+    }
+
+    /**
+     * Test a published revision is exported as served: references to deleted media are removed instead of failing
+     */
+    public function test_export_with_deleted_media_in_the_published_revision(): void
+    {
+        Storage::fake('public');
+        $image = $this->image();
+        $source = $this->sourcePage(['title' => 'Hi', 'image' => ['$media' => $image['id']]]);
+        $blocks = $this->tree($source['id'])['blocks'];
+        unset($blocks[0]['widgets'][0]['config']['image']);
+        app(PageTreeRepositoryInterface::class)->saveTree((string) $source['id'], ['blocks' => $blocks], $this->tree($source['id'])['tree_version']);
+        app(MediaStorage::class)->delete($image['id']);
+        $dir = $this->packagePath();
+
+        $this->packages()->export((string) $source['id'], null, $dir);
+
+        $published = json_decode(file_get_contents("{$dir}/published.json"), true);
+        $this->assertArrayNotHasKey('image', $published['payload']['blocks'][0]['widgets'][0]['config']);
+        $this->packages()->import(PackageFile::at($dir), new ImportOptions(slug: 'copy'));
+        $this->assertSame('Hi', $this->hero(app(PageDeliveryService::class)->published('copy')['blocks'])['title']);
+    }
+
+    /**
+     * Test a directory package cannot reach files outside itself through a linked folder
+     */
+    public function test_directory_package_refuses_links_out(): void
+    {
+        Storage::fake('public');
+        $source = $this->sourcePage(['image' => ['$media' => $this->image()['id']]]);
+        $dir = $this->packagePath();
+        $this->packages()->export((string) $source['id'], null, $dir);
+        $outside = $this->packagePath();
+        rename("{$dir}/media", $outside);
+        symlink($outside, "{$dir}/media");
+
+        $this->expectException(PagePackageException::class);
+        $this->packages()->import(PackageFile::at($dir), new ImportOptions(slug: 'copy'));
     }
 }

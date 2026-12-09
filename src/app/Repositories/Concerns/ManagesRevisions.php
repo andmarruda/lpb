@@ -130,6 +130,15 @@ trait ManagesRevisions
      * @param string|int $id Entity identifier
      * @return array Revisions as array
      */
+    public function forget(string $type, string|int $id, array $revisionIds): int
+    {
+        $ids = array_values(array_map('strval', $revisionIds));
+        if ($ids === []) {
+            return 0;
+        }
+        return (int) $this->revisionsOf($type, $id)->whereIn($this->model->getKeyName(), $ids)->delete();
+    }
+
     public function getFor(string $type, string|int $id): array
     {
         return $this->revisionsOf($type, $id)->get()->toArray();

@@ -91,4 +91,13 @@ interface PageRepositoryInterface extends RepositoryInterface
      * @return void
      */
     public function setTreeVersion(string|int $id, int $version): void;
+
+    /**
+     * Delete a page without announcing it (no PageDeleted), e.g. one a
+     * failed import created and nobody has seen.
+     *
+     * @param string|int $id
+     * @return bool Whether a page was deleted
+     */
+    public function discard(string|int $id): bool;
 }

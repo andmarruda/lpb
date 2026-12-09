@@ -200,13 +200,14 @@ class MediaStorage
      * reuse instead of storing the same file again.
      *
      * @param string[] $partNames
+     * @param callable(array $candidate): bool|null $filter Candidates the caller allows (scope is the host's call); checked before any file is read
      */
-    public function findSame(string $sha256, int $size, string $mime, array $partNames = [], ?string $disk = null): ?array
+    public function findSame(string $sha256, int $size, string $mime, array $partNames = [], ?string $disk = null, ?callable $filter = null): ?array
     {
         $disk = $this->disk($disk);
         sort($partNames);
         foreach ($this->media->getByMimeType($mime) as $candidate) {
-            if ($candidate['disk'] !== $disk || (int) $candidate['size'] !== $size) {
+            if ($candidate['disk'] !== $disk || (int) $candidate['size'] !== $size || ($filter !== null && !$filter($candidate))) {
                 continue;
             }
             $contents = $this->contents($candidate);
