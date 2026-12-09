@@ -16,7 +16,9 @@ use Andmarruda\Lpb\Packages\PagePackages;
 use Andmarruda\Lpb\Support\Ulid;
 use Andmarruda\Lpb\Tests\Fixtures\Widgets\Promo;
 use Andmarruda\Lpb\Widgets\WidgetRegistry;
+use Andmarruda\Lpb\Webhooks\SendWebhook;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -503,6 +505,122 @@ trait LocalesScenario
         $this->assertArrayNotHasKey('locales', (new PackageReader($plainFile, PagePackages::maxBytes()))->manifest());
         $imported = Lpb::packages()->import($plainFile, new ImportOptions(slug: 'plain-copy'));
         $this->assertSame([], $this->getJson("/lpb/api/editor/pages/{$imported['id']}/locales")->json('data'));
+    }
+
+    /**
+     * Test importing a package that puts a language version live needs lpb.publish, even without published.json
+     */
+    public function test_importing_a_live_language_needs_publish(): void
+    {
+        $this->localeEditor();
+        $page = $this->localePage();
+        $this->putJson("/lpb/api/editor/pages/{$page}/locales/en", ['slug' => 'services'])->assertCreated();
+        $this->translate($page, 'en', $this->english(), 0)->assertOk();
+        $this->postJson("/lpb/api/editor/pages/{$page}/locales/en/publish")->assertOk();
+        $path = $this->localePackages[] = sys_get_temp_dir() . '/lpb-locales-' . bin2hex(random_bytes(6));
+        $file = Lpb::packages()->export($page, null, $path);
+
+        $this->assertFalse((new PackageReader($file, PagePackages::maxBytes()))->has(PackageLayout::PUBLISHED));
+        $this->assertTrue(PagePackages::publishes($file));
+        $this->assertFalse(PagePackages::publishes(Lpb::packages()->export($page, new ExportOptions(workingOnly: true), $this->localePackages[] = "{$path}-working")));
+
+        if (class_exists(\ZipArchive::class)) {
+            $zip = Lpb::packages()->export($page, null, $this->localePackages[] = "{$path}.zip");
+            Gate::define('lpb.publish', fn ($user = null) => false);
+            $upload = fn () => new UploadedFile($zip->path, 'page.zip', 'application/zip', null, true);
+            $this->post('/lpb/api/editor/pages/import', ['file' => $upload(), 'slug' => 'copia', 'locale_slugs' => ['en' => 'copy']], ['Accept' => 'application/json'])->assertForbidden();
+            $this->post('/lpb/api/editor/pages/import', ['file' => $upload(), 'slug' => 'copia', 'locale_slugs' => ['en' => 'copy'], 'draft' => '1'], ['Accept' => 'application/json'])->assertCreated();
+        }
+    }
+
+    /**
+     * Test unpublishing a page takes its language versions offline too
+     */
+    public function test_unpublish_withdraws_languages(): void
+    {
+        $this->localeEditor();
+        $page = $this->localePage();
+        $this->putJson("/lpb/api/editor/pages/{$page}/locales/en", ['slug' => 'services'])->assertCreated();
+        $this->postJson("/lpb/api/editor/pages/{$page}/publish")->assertOk();
+        $this->postJson("/lpb/api/editor/pages/{$page}/locales/en/publish")->assertOk();
+        $this->getJson('/lpb/api/pages/services?locale=en')->assertOk();
+
+        $this->postJson("/lpb/api/editor/pages/{$page}/unpublish")->assertOk();
+
+        $this->getJson('/lpb/api/pages/servicos')->assertNotFound();
+        $this->getJson('/lpb/api/pages/services?locale=en')->assertNotFound();
+        $this->assertSame('draft', app(PageLocaleRepositoryInterface::class)->findBySlug('en', 'services')['status']);
+    }
+
+    /**
+     * Test the block policy also refuses stale translations
+     */
+    public function test_block_policy_refuses_stale_translations(): void
+    {
+        $this->localeEditor();
+        $page = $this->localePage();
+        $this->putJson("/lpb/api/editor/pages/{$page}/locales/en", ['slug' => 'services', 'missing_policy' => 'block'])->assertCreated();
+        $this->translate($page, 'en', $this->english(), 0)->assertOk();
+        $tree = $this->getJson("/lpb/api/editor/pages/{$page}")->json('tree');
+        $tree['blocks'][0]['widgets'][0]['config']['title'] = 'Atendimento 24 horas';
+        $this->putJson("/lpb/api/editor/pages/{$page}/tree", ['expected_version' => $tree['tree_version'], 'tree' => ['blocks' => $tree['blocks']]])->assertOk();
+
+        $this->assertSame([$this->key('/title')], $this->postJson("/lpb/api/editor/pages/{$page}/locales/en/publish")->assertStatus(409)->json('missing'));
+    }
+
+    /**
+     * Test deleting a page sends page.deleted for each of its languages
+     */
+    public function test_delete_webhooks_for_every_language(): void
+    {
+        $this->localeEditor();
+        $page = $this->localePage();
+        $this->putJson("/lpb/api/editor/pages/{$page}/locales/en", ['slug' => 'services'])->assertCreated();
+        config(['laravel-page-builder.webhooks.endpoints' => ['https://front.example/hook'], 'laravel-page-builder.webhooks.secret' => 'shh']);
+        Bus::fake([SendWebhook::class]);
+
+        $this->deleteJson("/lpb/api/editor/pages/{$page}")->assertNoContent();
+
+        $bodies = Bus::dispatched(SendWebhook::class)->map(fn (SendWebhook $job) => json_decode($job->body, true))->all();
+        $this->assertSame([['page.deleted', 'default', 'servicos'], ['page.deleted', 'en', 'services']], array_map(fn (array $body) => [$body['event'], $body['locale'], $body['slug']], $bodies));
+    }
+
+    /**
+     * Test the payload follows the page's language when it changes after a publish
+     */
+    public function test_payload_follows_the_page_language(): void
+    {
+        $this->localeEditor();
+        $page = $this->localePage();
+        $this->postJson("/lpb/api/editor/pages/{$page}/publish")->assertOk();
+
+        $this->patchJson("/lpb/api/editor/pages/{$page}", ['locale' => 'ar'])->assertOk();
+
+        $payload = $this->getJson('/lpb/api/pages/servicos?locale=ar')->assertOk()->json();
+        $this->assertSame(['ar', 'rtl'], [$payload['locale'], $payload['dir']]);
+    }
+
+    /**
+     * Test media translations are still up to date after a package import gives the media new ids
+     */
+    public function test_imported_media_translations_stay_up_to_date(): void
+    {
+        Storage::fake('public');
+        $this->localeEditor();
+        $storage = app(MediaStorage::class);
+        [$pt, $en] = [
+            $storage->upload(UploadedFile::fake()->createWithContent('pt.png', base64_decode(self::$localePng))),
+            $storage->upload(UploadedFile::fake()->createWithContent('en.png', base64_decode(self::$localePng))),
+        ];
+        $page = $this->localePage(['banner' => ['$media' => $pt['id']]]);
+        $this->putJson("/lpb/api/editor/pages/{$page}/locales/en", ['slug' => 'services'])->assertCreated();
+        $this->translate($page, 'en', $this->english() + [$this->key('/banner') => $en['id']], 0)->assertOk();
+        $this->assertSame(['missing' => 0, 'stale' => 0, 'ok' => 8], $this->getJson("/lpb/api/editor/pages/{$page}/locales/en/report")->json('summary'));
+
+        $file = Lpb::packages()->export($page, null, $this->localePackages[] = sys_get_temp_dir() . '/lpb-locales-' . bin2hex(random_bytes(6)));
+        $copy = Lpb::packages()->import($file, new ImportOptions(slug: 'servicos-copia', localeSlugs: ['en' => 'services-copy']));
+
+        $this->assertSame(['missing' => 0, 'stale' => 0, 'ok' => 8], $this->getJson("/lpb/api/editor/pages/{$copy['id']}/locales/en/report")->json('summary'));
     }
 
     private function expectsPackageError(callable $import, string $message): void

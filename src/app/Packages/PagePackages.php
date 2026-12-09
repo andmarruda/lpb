@@ -15,6 +15,7 @@ use Andmarruda\Lpb\Exceptions\InvalidValueException;
 use Andmarruda\Lpb\Exceptions\RecordNotFoundException;
 use Andmarruda\Lpb\Locales\Locale;
 use Andmarruda\Lpb\Locales\PageLocales;
+use Andmarruda\Lpb\Locales\TranslatableFields;
 use Andmarruda\Lpb\Locales\Translations;
 use Andmarruda\Lpb\Media\MediaStorage;
 use Andmarruda\Lpb\Models\Sql\Page as SqlPage;
@@ -116,9 +117,12 @@ class PagePackages
             $history[$index] = $this->exportRevision($revision, PackageLayout::revisionFile($index + 1), $export);
         }
         $locales = [];
-        foreach ($this->localeRepository()?->forPage($pageId) ?? [] as $row) {
+        $rows = $this->localeRepository()?->forPage($pageId) ?? [];
+        // Default values as stored and as packaged (media as keys), to carry up-to-date source hashes
+        $sources = $rows === [] ? [] : [TranslatableFields::ofTree($tree['blocks'], $this->widgets), TranslatableFields::ofTree($blocks, $this->widgets)];
+        foreach ($rows as $row) {
             $file = PackageLayout::localeFile($row['locale']);
-            $locales[$file] = $this->exportLocale($page, $row, $file, $options, $export);
+            $locales[$file] = $this->exportLocale($page, $row, $file, $options, $export, $sources);
         }
 
         $writer = new PackageWriter(PackageFile::at($path ?? self::temporaryPath((string) $page['slug'])));
@@ -264,12 +268,17 @@ class PagePackages
                 $media[$key] = $this->importMedia($reader, (string) $key, $entry, $options, $created);
             }
 
+            $packaged = $locales === [] ? [] : TranslatableFields::ofTree($working, $this->widgets);
             $working = $this->rewriteImport($working, $media, PackageLayout::TREE);
+            $imported = $locales === [] ? [] : TranslatableFields::ofTree($working, $this->widgets);
             foreach ($revisions as $index => $revision) {
                 $revisions[$index]['payload']['blocks'] = $this->rewriteImport($revision['payload']['blocks'], $media, $revision['file']);
             }
             foreach ($locales as $index => $locale) {
                 $locales[$index]['translations'] = $this->rewriteTranslations($locale['translations'], $media, $locale['file']);
+                foreach ($locales[$index]['translations'] as $key => $entry) {
+                    $locales[$index]['translations'][$key]['source'] = self::carrySource($entry['source'], (string) $key, $packaged, $imported);
+                }
                 if ($locale['published'] !== null) {
                     $locales[$index]['published']['payload']['blocks'] = $this->rewriteImport($locale['published']['payload']['blocks'], $media, $locale['file']);
                 }
@@ -583,13 +592,13 @@ class PagePackages
      * translations (media references as package keys) and, unless working
      * only, its published revision.
      */
-    private function exportLocale(array $page, array $row, string $file, ExportOptions $options, ExportState $export): array
+    private function exportLocale(array $page, array $row, string $file, ExportOptions $options, ExportState $export, array $sources): array
     {
         $translations = [];
         foreach ($row['translations'] as $key => $entry) {
             $value = MediaReferences::rewrite($entry['value'], fn (array $reference) => ['$media' => $this->mediaKey($reference['$media'], "translation {$key} in {$file}", $export)]
                 + (isset($reference['part']) ? ['part' => $reference['part']] : []));
-            $translations[] = ['key' => (string) $key, 'value' => $value, 'source' => $entry['source']];
+            $translations[] = ['key' => (string) $key, 'value' => $value, 'source' => self::carrySource($entry['source'], $key, ...$sources)];
         }
 
         $published = null;
@@ -764,6 +773,22 @@ class PagePackages
         return $payload;
     }
 
+    /**
+     * The source hash of a translation once its default value is written
+     * another way (media ids as package keys, keys as new ids): carried over
+     * only when it was up to date, so a stale translation stays stale.
+     *
+     * @param array<string, array{source: mixed}> $from Default values before
+     * @param array<string, array{source: mixed}> $to The same values after
+     */
+    private static function carrySource(mixed $source, string $key, array $from = [], array $to = []): mixed
+    {
+        if (isset($from[$key], $to[$key]) && $source === Translations::hash($from[$key]['source'])) {
+            return Translations::hash($to[$key]['source']);
+        }
+        return $source;
+    }
+
     private static function validateRevision(array $blocks, string $file): void
     {
         try {
@@ -870,6 +895,24 @@ class PagePackages
     private static function plain(mixed $value): mixed
     {
         return $value === null ? null : json_decode(json_encode($value, JSON_THROW_ON_ERROR), true);
+    }
+
+    /**
+     * Whether importing the package (not as a draft) puts anything live: a
+     * published revision of the page or of any language version.
+     */
+    public static function publishes(PackageFile $file): bool
+    {
+        $reader = new PackageReader($file, self::maxBytes());
+        if ($reader->has(PackageLayout::PUBLISHED)) {
+            return true;
+        }
+        foreach ($reader->names(PackageLayout::LOCALES) as $name) {
+            if (is_array($reader->json($name)['published'] ?? null)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

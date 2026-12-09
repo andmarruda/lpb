@@ -138,3 +138,15 @@ A page package carries `locales/<locale>.json`, which holds the locale row and i
 - **Packages (ADR 21).** `page.json` gains `locale`. Each version is `locales/<locale>.json` (row fields and translations) and, when published, its revision; both are listed in the checksums. The manifest lists `locales` only when there are some, so an older package or one without versions still imports. Keys are rewritten with the new node ids and renumbered in the same order on each export. Only the served revision of a language travels, not its history. `ImportOptions(localeSlugs: ['pt-BR' => 'x'])` and `lpb:page:import --locale-slug=pt-BR=x` rename versions whose slug is taken; a taken slug otherwise fails the import. The test fixture `tests/Fixtures/Packages/landing/page.json` gained `locale`.
 - **Not in this ADR.** The editor language switcher belongs to `lpb-frontend`; the API above is what it needs. Per-language layout overrides, mirrored styles and translated menus are left for later.
 - **Tests.** The shared `LocalesScenario` runs on both drivers: slugs, validation, media translations, the report, publish and delivery, the block policy, `translate` patches, shell and preview, archive and delete, and the package round trip. Unit tests cover `Locale`, `Translations`, the schema mark and the `translate` op. Migration and `lpb:install-mongo` tests cover the default locale of existing pages and the upgrade of older installs.
+
+### Review fixes
+
+- Importing a package needs `lpb.publish` (unless imported as a draft) when it puts anything live: `published.json` or a language version with a published revision (`PagePackages::publishes()`).
+- The migration stores the normalized default locale (`pt_BR` becomes `pt-BR`), as the MongoDB upgrade does.
+- Stale translations: outside lists they are still applied, so fixing a typo in the default text does not revert a page to the default language. Inside list items, whose keys are indexes, a stale translation may belong to another item after a reorder, so the default text is kept. The `block` policy refuses a publish with missing or stale translations.
+- Unpublishing a page takes its language versions offline too, like archive: taking a page offline takes all of it.
+- Deleting a page sends one `page.deleted` webhook per language, with that language's slug.
+- Packages carry a translation's source hash across the change of media ids, when it was up to date, so imported media translations are not reported stale.
+- On SQL, `PUT locales/{locale}` bumps `translations_version` in the database, so a concurrent PATCH keeps its bump.
+- A page's own revisions are delivered with the page's current language and direction, even if it changed after the publish.
+- A slug lookup in any language picks the oldest page, so delivery does not depend on database order.

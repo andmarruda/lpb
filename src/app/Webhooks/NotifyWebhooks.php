@@ -49,16 +49,22 @@ class NotifyWebhooks
         ]);
     }
 
+    /**
+     * One page.deleted for the page and one for each language version, so
+     * caches drop every URL the page had.
+     */
     public function deleted(PageDeleted $event): void
     {
-        $this->send([
-            'event' => 'page.deleted',
-            'site' => CacheKey::DEFAULT,
-            'locale' => CacheKey::DEFAULT,
-            'slug' => $event->slug,
-            'revision_id' => null,
-            'design_version' => $this->design->current(),
-        ]);
+        foreach ([CacheKey::DEFAULT => $event->slug] + $event->localeSlugs as $locale => $slug) {
+            $this->send([
+                'event' => 'page.deleted',
+                'site' => CacheKey::DEFAULT,
+                'locale' => (string) $locale,
+                'slug' => $slug,
+                'revision_id' => null,
+                'design_version' => $this->design->current(),
+            ]);
+        }
     }
 
     public function renamed(PageSlugChanged $event): void

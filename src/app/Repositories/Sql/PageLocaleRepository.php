@@ -49,8 +49,9 @@ class PageLocaleRepository implements PageLocaleRepositoryInterface
         }
 
         $row->fill($fields);
-        $row->translations_version = $row->translations_version + 1;
         $row->save();
+        // In the database, not from the value read: a concurrent PATCH keeps its bump
+        $this->model->newQuery()->whereKey($row->getKey())->increment('translations_version');
         return $this->present($row->fresh());
     }
 

@@ -65,6 +65,8 @@ class PublishingService implements PublishingServiceInterface
 
         $this->pages->setPublication($pageId, PublishState::Draft, null);
         $this->events->dispatch(new PageUnpublished($pageId, $page['slug'], null, $by, Locale::of($page)));
+        // Taking a page offline takes all of it: its language versions too (ADR 22)
+        $this->locales()->withdrawAll($pageId, $by);
     }
 
     public function archive(string $pageId, ?string $by = null): void

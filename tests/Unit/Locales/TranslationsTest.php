@@ -91,15 +91,31 @@ class TranslationsTest extends TestCase
     public function test_apply(): void
     {
         $result = Translations::apply($this->blocks($this->config()), [
-            self::NODE . ':/title' => 'Hello',
-            self::NODE . ':/tags/2' => 'B',
-            self::NODE . ':/banner' => ['$media' => 9],
-            '01JZ0000000000000000000000:/title' => 'Orphan',
+            self::NODE . ':/title' => ['value' => 'Hello', 'source' => Translations::hash('Olá')],
+            self::NODE . ':/tags/2' => ['value' => 'B', 'source' => Translations::hash('b')],
+            self::NODE . ':/banner' => ['value' => ['$media' => 9], 'source' => Translations::hash(['$media' => 5])],
+            '01JZ0000000000000000000000:/title' => ['value' => 'Orphan', 'source' => ''],
         ], $this->widgets);
 
         $config = $result['blocks'][0]['widgets'][0]['config'];
         $this->assertSame(['Hello', ['a', '', 'B'], ['$media' => 9], '<p>Oi</p>', 'PROMO10'], [$config['title'], $config['tags'], $config['banner'], $config['body'], $config['code']]);
         $this->assertSame([self::NODE . ':/body', self::NODE . ':/tags/0', self::NODE . ':/cta/label', self::NODE . ':/items/0/label'], $result['missing']);
+        $this->assertSame([], $result['stale']);
+    }
+
+    /**
+     * Test stale translations are reported; inside list items they are not applied, since the index may now be another item
+     */
+    public function test_apply_stale(): void
+    {
+        $result = Translations::apply($this->blocks($this->config()), [
+            self::NODE . ':/title' => ['value' => 'Hello', 'source' => Translations::hash('Old title')],
+            self::NODE . ':/items/0/label' => ['value' => 'One', 'source' => Translations::hash('Another item')],
+        ], $this->widgets);
+
+        $config = $result['blocks'][0]['widgets'][0]['config'];
+        $this->assertSame(['Hello', 'Um'], [$config['title'], $config['items'][0]['label']]);
+        $this->assertSame([self::NODE . ':/title', self::NODE . ':/items/0/label'], $result['stale']);
     }
 
     /**

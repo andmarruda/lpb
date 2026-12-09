@@ -154,6 +154,7 @@ class PageRepositoryTest extends TestCase
             ->andReturn($pageMock);
 
         $queryMock = Mockery::mock();
+        $queryMock->shouldReceive('orderBy')->andReturnSelf();
         $queryMock->shouldReceive('whereKey')->once()->with($id)->andReturnSelf();
         $queryMock->shouldReceive('increment')->once()->with('tree_version');
         $this->modelMock->shouldReceive('newQuery')->once()->andReturn($queryMock);
@@ -214,6 +215,7 @@ class PageRepositoryTest extends TestCase
             ->andReturn($expectedData);
 
         $queryMock = Mockery::mock();
+        $queryMock->shouldReceive('orderBy')->andReturnSelf();
         $queryMock->shouldReceive('first')
             ->once()
             ->andReturn($pageMock);
@@ -239,6 +241,7 @@ class PageRepositoryTest extends TestCase
         $slug = 'non-existent-slug';
 
         $queryMock = Mockery::mock();
+        $queryMock->shouldReceive('orderBy')->andReturnSelf();
         $queryMock->shouldReceive('first')
             ->once()
             ->andReturn(null);
@@ -272,6 +275,7 @@ class PageRepositoryTest extends TestCase
             ->andReturn($expectedData);
 
         $queryMock = Mockery::mock();
+        $queryMock->shouldReceive('orderBy')->andReturnSelf();
         $queryMock->shouldReceive('get')
             ->once()
             ->andReturn($collectionMock);
@@ -305,6 +309,7 @@ class PageRepositoryTest extends TestCase
             ->andReturn($expectedData);
 
         $queryMock = Mockery::mock();
+        $queryMock->shouldReceive('orderBy')->andReturnSelf();
         $queryMock->shouldReceive('get')
             ->once()
             ->andReturn($collectionMock);
@@ -499,6 +504,7 @@ class PageRepositoryTest extends TestCase
             ->andReturn($pageMock);
 
         $queryMock = Mockery::mock();
+        $queryMock->shouldReceive('orderBy')->andReturnSelf();
         $queryMock->shouldReceive('whereKey')->once()->with($pageId)->andReturnSelf();
         $queryMock->shouldReceive('increment')->once()->with('tree_version');
         $this->modelMock->shouldReceive('newQuery')->once()->andReturn($queryMock);

@@ -68,29 +68,42 @@ final class Translations
      * The tree with translations applied; a translatable value without a
      * translation keeps the default text and is reported as missing.
      *
+     * A stale translation (the default text changed since it was saved) is
+     * reported, and still applied, except inside list items: their keys are
+     * indexes, so after a reorder or removal it may belong to another item,
+     * and the default text is kept instead.
+     *
      * @param array $blocks Nested blocks
-     * @param array<string, mixed> $values Translated values by key
-     * @return array{blocks: array, missing: string[]}
+     * @param array<string, array{value: mixed, source?: string}> $translations Stored translations by key
+     * @return array{blocks: array, missing: string[], stale: string[]}
      */
-    public static function apply(array $blocks, array $values, WidgetRegistry $widgets): array
+    public static function apply(array $blocks, array $translations, WidgetRegistry $widgets): array
     {
         $missing = [];
-        $blocks = MediaReferences::eachWidget($blocks, function (array $instance) use ($values, $widgets, &$missing) {
+        $stale = [];
+        $blocks = MediaReferences::eachWidget($blocks, function (array $instance) use ($translations, $widgets, &$missing, &$stale) {
             $name = (string) ($instance['widget'] ?? '');
             if (!$widgets->has($name) || !isset($instance['id']) || !is_array($instance['config'] ?? null)) {
                 return $instance;
             }
-            foreach (array_keys(TranslatableFields::paths($widgets->schema($name), $instance['config'])) as $path) {
+            foreach (TranslatableFields::paths($widgets->schema($name), $instance['config']) as $path => $source) {
                 $key = self::key((string) $instance['id'], (string) $path);
-                if (array_key_exists($key, $values)) {
-                    $instance['config'] = self::set($instance['config'], (string) $path, $values[$key]);
-                } else {
+                $entry = $translations[$key] ?? null;
+                if (!is_array($entry) || !array_key_exists('value', $entry)) {
                     $missing[] = $key;
+                    continue;
                 }
+                if (($entry['source'] ?? null) !== self::hash($source)) {
+                    $stale[] = $key;
+                    if (preg_match('#/\d+(/|$)#', (string) $path)) {
+                        continue;
+                    }
+                }
+                $instance['config'] = self::set($instance['config'], (string) $path, $entry['value']);
             }
             return $instance;
         });
-        return ['blocks' => $blocks, 'missing' => $missing];
+        return ['blocks' => $blocks, 'missing' => $missing, 'stale' => $stale];
     }
 
     /**

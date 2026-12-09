@@ -54,6 +54,9 @@ class PageRepository extends BaseRepository implements PageRepositoryInterface
         $query = $this->model->bySlug($slug);
         if ($locale !== null) {
             $query->where('locale', Locale::normalize($locale));
+        } else {
+            // Slugs repeat across languages: the oldest page wins, every time
+            $query->orderBy('created_at')->orderBy('id');
         }
         $page = $query->first();
         return $page ? $page->toArray() : null;

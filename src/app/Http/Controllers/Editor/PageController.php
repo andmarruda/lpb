@@ -14,8 +14,6 @@ use Andmarruda\Lpb\Locales\PageLocales;
 use Andmarruda\Lpb\Packages\ExportOptions;
 use Andmarruda\Lpb\Packages\ImportOptions;
 use Andmarruda\Lpb\Packages\PackageFile;
-use Andmarruda\Lpb\Packages\PackageLayout;
-use Andmarruda\Lpb\Packages\PackageReader;
 use Andmarruda\Lpb\Packages\PagePackages;
 use Andmarruda\Lpb\Tree\TreePatch;
 use Andmarruda\Lpb\ValueObjects\SEO;
@@ -302,7 +300,7 @@ class PageController extends Controller
 
         $file = PackageFile::at($request->file('file')->getRealPath());
         $draft = $request->boolean('draft');
-        if (!$draft && (new PackageReader($file, PagePackages::maxBytes()))->has(PackageLayout::PUBLISHED)) {
+        if (!$draft && PagePackages::publishes($file)) {
             $this->authorizePublish();
         }
 

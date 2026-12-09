@@ -17,7 +17,8 @@ return new class extends Migration {
     }
 
     public function up(): void {
-        $default = (string) (config('laravel-page-builder.default_locale') ?: 'en');
+        // Normalized like every lookup: pt_BR and pt-br are stored as pt-BR
+        $default = \Andmarruda\Lpb\Locales\Locale::default();
 
         Schema::table('lpb_pages', function (Blueprint $table) use ($default) {
             $table->string('locale', 35)->default($default)->after('slug');

@@ -248,7 +248,7 @@ class PageLocales
     /**
      * Publish a language version: a revision of the working tree with the
      * translations applied, the version's slug, title and SEO. With the
-     * block policy, a missing translation refuses the publish.
+     * block policy, a missing or stale translation refuses the publish.
      *
      * @return array The new revision
      * @throws MissingTranslationsException
@@ -263,9 +263,10 @@ class PageLocales
         $row = $this->row($pageId, $locale);
         $tree = $this->trees->getWorkingTree($pageId) ?? throw new RecordNotFoundException("Page '{$pageId}' not found.");
 
-        $applied = Translations::apply($tree['blocks'], Translations::values($row['translations']), $this->widgets);
-        if ($row['missing_policy'] === 'block' && $applied['missing'] !== []) {
-            throw new MissingTranslationsException($row['locale'], $applied['missing']);
+        $applied = Translations::apply($tree['blocks'], $row['translations'], $this->widgets);
+        // block publishes only translations that are there and up to date
+        if ($row['missing_policy'] === 'block' && ($applied['missing'] !== [] || $applied['stale'] !== [])) {
+            throw new MissingTranslationsException($row['locale'], array_merge($applied['missing'], $applied['stale']));
         }
         // Served to visitors: valid now, like a save
         TreeValidator::make()->validate(['blocks' => $applied['blocks']]);

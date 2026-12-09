@@ -117,7 +117,7 @@ class PageDeliveryService
             if ($row === null) {
                 return null;
             }
-            $tree['blocks'] = Translations::apply($tree['blocks'], Translations::values($row['translations']), app(WidgetRegistry::class))['blocks'];
+            $tree['blocks'] = Translations::apply($tree['blocks'], $row['translations'], app(WidgetRegistry::class))['blocks'];
             $tree['page']['slug'] = $row['slug'];
             $tree['page']['title'] = $row['title'] ?? $tree['page']['title'];
             $tree['page']['seo'] = $row['seo'] ?? ($tree['page']['seo'] ?? null);
@@ -267,11 +267,11 @@ class PageDeliveryService
         }
 
         $payload = $revision['payload'];
-        if (!isset($payload['locale'])) {
-            // Revisions published before ADR 22
-            $payload['locale'] = $revision['locale'] ?? Locale::of($this->pages->find($pointer['page_id']) ?? []);
-            $payload['dir'] = Locale::dir($payload['locale']);
-        }
+        // A language version's revision carries its language; the page's own
+        // revisions take the page's language as it is now, which may have
+        // changed since the publish (and revisions before ADR 22 have none)
+        $payload['locale'] = $revision['locale'] ?? Locale::of($this->pages->find($pointer['page_id']) ?? []);
+        $payload['dir'] = Locale::dir($payload['locale']);
         return $this->present($payload, (string) $revision['id'], $designVersion);
     }
 
