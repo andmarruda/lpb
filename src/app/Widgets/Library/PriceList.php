@@ -1,13 +1,16 @@
 <?php
 namespace Andmarruda\Lpb\Widgets\Library;
 
+use Andmarruda\Lpb\Discovery\Offers;
+use Andmarruda\Lpb\Discovery\ProvidesMarkdown;
+use Andmarruda\Lpb\Discovery\ProvidesStructuredData;
 use Andmarruda\Lpb\Widgets\Schema;
 use Andmarruda\Lpb\Widgets\WidgetDefinition;
 
 /**
  * A menu-style list of items and prices.
  */
-class PriceList extends WidgetDefinition
+class PriceList extends WidgetDefinition implements ProvidesMarkdown, ProvidesStructuredData
 {
     public string $name = 'price-list';
 
@@ -24,5 +27,31 @@ class PriceList extends WidgetDefinition
     public function example(): array
     {
         return ['items' => [['title' => 'Espresso', 'price' => 'R$ 6'], ['title' => 'Cappuccino', 'price' => 'R$ 9', 'description' => 'With steamed milk']]];
+    }
+
+    public function toMarkdown(array $config): ?string
+    {
+        $lines = [];
+        foreach ($config['items'] ?? [] as $item) {
+            $title = trim((string) ($item['title'] ?? ''));
+            if ($title === '') {
+                continue;
+            }
+            $description = trim((string) ($item['description'] ?? ''));
+            $lines[] = "- **{$title}**: " . trim((string) ($item['price'] ?? '')) . ($description !== '' ? " ({$description})" : '');
+        }
+        return implode("\n", $lines);
+    }
+
+    public function structuredData(array $config, array $page): array
+    {
+        $offers = [];
+        foreach ($config['items'] ?? [] as $item) {
+            $offer = Offers::offer((string) ($item['title'] ?? ''), (string) ($item['price'] ?? ''), null, $item['description'] ?? null, $item['link']['url'] ?? null);
+            if ($offer !== null) {
+                $offers[] = $offer;
+            }
+        }
+        return $offers;
     }
 }

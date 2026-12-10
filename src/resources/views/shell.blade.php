@@ -18,8 +18,7 @@
         {{-- Used as the Inertia root view --}}
         @inertia
     @else
-        <div id="lpb-app"></div>
-        @lpbPayload
+        @lpbBody
     @endif
 </body>
 </html>

@@ -9,6 +9,7 @@ use Andmarruda\Lpb\Http\Controllers\Editor\TemplateController;
 use Andmarruda\Lpb\Http\Controllers\Editor\WidgetController;
 use Andmarruda\Lpb\Http\Controllers\LiveController;
 use Andmarruda\Lpb\Http\Controllers\MediaFileController;
+use Andmarruda\Lpb\Http\Controllers\DiscoveryController;
 use Andmarruda\Lpb\Http\Controllers\PageViewController;
 use Illuminate\Support\Facades\Route;
 
@@ -94,6 +95,20 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
 // Optional page route of the view flow, e.g. LPB_PAGES_ROUTE=/{slug}, or
 // /{locale}/{slug} to look the slug up in a language (ADR 22)
 if ($pages = config('laravel-page-builder.routes.pages')) {
+    // Crawl files and markdown versions (ADR 23), off by default
+    if (config('laravel-page-builder.discovery.routes', false)) {
+        Route::middleware(config('laravel-page-builder.routes.pages_middleware', ['web']))->group(function () use ($pages) {
+            Route::get('robots.txt', [DiscoveryController::class, 'robots'])->name('lpb.robots');
+            Route::get('sitemap.xml', [DiscoveryController::class, 'sitemap'])->name('lpb.sitemap');
+            Route::get('llms.txt', [DiscoveryController::class, 'llms'])->name('lpb.llms');
+            Route::get('llms-full.txt', [DiscoveryController::class, 'llmsFull'])->name('lpb.llms-full');
+            Route::get(rtrim($pages, '/') . '.md', [DiscoveryController::class, 'markdown'])
+                ->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*')
+                ->where('locale', '[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*')
+                ->name('lpb.page.markdown');
+        });
+    }
+
     Route::get($pages, PageViewController::class)
         ->middleware(config('laravel-page-builder.routes.pages_middleware', ['web']))
         ->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*')

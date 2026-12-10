@@ -309,8 +309,8 @@ automatically when a template changes) gives every page a new content key.
 | View | Any framework without Inertia, including Angular | `return Lpb::view('home');` or `LPB_PAGES_ROUTE=/{slug}` — the shell embeds the payload and the framework mounts it |
 | External | Next, Nuxt, SvelteKit, Angular SSR | Delivery API plus webhooks |
 
-A shell view renders the `<head>` server-side and leaves the page to the
-frontend:
+A shell view renders the `<head>` server-side, and the body with the page
+markup when a prerenderer is set (see below):
 
 ```blade
 <head>
@@ -318,12 +318,68 @@ frontend:
     @vite('resources/js/app.js')
 </head>
 <body>
-    <div id="lpb-app"></div>
-    @lpbPayload
+    @lpbBody
 </body>
 ```
 
 The default shell is `lpb::shell` (`php artisan vendor:publish --tag=lpb-views`).
+`@lpbBody` writes `<div id="lpb-app">` and the payload script; `@lpbPayload`
+alone still works.
+
+### Search and AI discovery
+
+lpb generates what crawlers, link previews and AI assistants read (ADR 23).
+The host gives the inputs; lpb never chooses them:
+
+```php
+use Andmarruda\Lpb\Facades\Lpb;
+
+// Who publishes the pages, written as schema.org data (any schema.org type)
+Lpb::describePublisherUsing(fn (array $page) => [
+    'type' => 'Dentist', 'name' => 'Clínica Sorriso', 'url' => 'https://sorriso.example/',
+    'telephone' => '+5519999990000',
+    'address' => ['street' => 'Rua das Flores, 100', 'locality' => 'Campinas', 'region' => 'SP', 'country' => 'BR'],
+    'opening_hours' => [['days' => ['Mo', 'Tu', 'We', 'Th', 'Fr'], 'opens' => '08:00', 'closes' => '18:00']],
+    'same_as' => ['https://instagram.com/sorriso'],
+]);
+
+// How crawlers may read them (default: everything allowed).
+// CrawlerPolicy::KNOWN_AI_AGENTS lists AI crawlers; lpb never applies it.
+Lpb::crawlerPolicyUsing(fn (?array $page) => ['rules' => [['user_agent' => '*', 'allow' => ['/']]], 'index' => true, 'llms' => true]);
+
+// A share image when seo.og_image is empty
+Lpb::shareImageUsing(fn (array $page) => ['url' => 'https://cdn.example/share.png', 'width' => 1200, 'height' => 630]);
+
+// Add to every page's schema.org graph
+Lpb::extendStructuredDataUsing(fn (array $graph, array $page) => $graph);
+```
+
+- **Head** (`<x-lpb::head>`): canonical (seo, the language version's URL or
+  `LocaleUrls`), a description derived from the first paragraph when seo has
+  none, Open Graph and Twitter cards with the share image's size, `noindex`
+  on draft previews and when the policy says so, the `.md` alternate, and one
+  JSON-LD graph: WebSite, WebPage, the publisher and the widgets'
+  contributions. Toggle and accordion items become an FAQPage; price tables
+  and price lists become the publisher's offers. lpb writes no reviews or
+  ratings. Widgets add their own by implementing `ProvidesStructuredData`.
+- **Server-rendered body**: set `LPB_PRERENDER_URL` to a Node endpoint that
+  answers `{"html": …}` for `{"payload": …}` using the frontend packages'
+  `prerender()`; the client hydrates with `mountPage()`. Any failure leaves
+  the body empty, as before. Or bind your own `PrerendererInterface`.
+- **Markdown and crawl files**: `Lpb::discovery()->markdown($payload)`,
+  `robots($sitemaps)`, `sitemap($payloads)`, `llms($payloads)` and
+  `llmsFull($payloads)`, with `Lpb::delivery()->allPublished()` for every
+  published page and language. Widgets write their own markdown with
+  `ProvidesMarkdown`; the others are written from their translatable fields.
+  `LPB_DISCOVERY_ROUTES=true` serves `/robots.txt`, `/sitemap.xml`,
+  `/llms.txt`, `/llms-full.txt` and `/{slug}.md` next to `LPB_PAGES_ROUTE`.
+- **Generated share image**: bind a `ShareImageCapturerInterface` (or set
+  `LPB_SHARE_IMAGE_CAPTURE_URL` to an endpoint that answers image bytes for
+  `{url, width, height}`), then call
+  `Lpb::discovery()->shareImages()->generate($payload, $url)` once the page
+  is reachable, or set `LPB_SHARE_IMAGE_GENERATE=true` to take it on every
+  publish of a page lpb serves. The picture is taken again only when the
+  revision or the design version changed.
 
 ### HTTP API
 

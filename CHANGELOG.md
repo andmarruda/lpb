@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Search and AI discovery of published pages (ADR 23). lpb generates every
+  artifact from generic host inputs and never decides them:
+  - `Lpb::describePublisherUsing()` (`PublisherProfile`, schema.org fields,
+    any schema.org type), `Lpb::crawlerPolicyUsing()` (`CrawlerPolicy`, with
+    `KNOWN_AI_AGENTS` listed but never applied), `Lpb::shareImageUsing()` and
+    `Lpb::extendStructuredDataUsing()`.
+  - `<x-lpb::head>` writes canonical, a derived description, Open Graph and
+    Twitter cards, the share image's size and alt, `noindex` on draft
+    previews and by policy, the `.md` alternate and one JSON-LD graph
+    (WebSite, WebPage, publisher, FAQPage from toggle and accordion, offers
+    from price table and price list). Widgets contribute with
+    `ProvidesStructuredData` and `ProvidesMarkdown`.
+  - Server-rendered body: `PrerendererInterface`, `HttpPrerenderer`
+    (`LPB_PRERENDER_URL`, cached by revision and design version, falls back
+    to an empty body) and the `@lpbBody` directive, used by `lpb::shell`.
+  - `Lpb::discovery()`: `markdown()`, `robots()`, `sitemap()`, `llms()`,
+    `llmsFull()`; `Lpb::delivery()->allPublished()`; optional routes
+    `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt` and
+    `/{slug}.md` (`LPB_DISCOVERY_ROUTES`).
+  - Generated share images: `ShareImageCapturerInterface`,
+    `HttpShareImageCapturer` (`LPB_SHARE_IMAGE_CAPTURE_URL`) and
+    `ShareImages::generate()`, stored as media in the `share` collection.
+  - Published payloads carry `published_at`.
+
+### Changed
+- `<x-lpb::head>` always writes a canonical link and a JSON-LD script, and
+  `noindex, nofollow` for payloads that are not a published revision.
+
 ## [0.1.1-beta.7] — 2026-12-09
 
 ### Added

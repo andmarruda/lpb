@@ -9,6 +9,11 @@ use Illuminate\Support\Facades\Facade;
  * @method static \Andmarruda\Lpb\Delivery\PageDeliveryService delivery()
  * @method static void resolveLocaleUrlUsing(?callable $resolver)
  * @method static void reusableMediaUsing(?callable $filter)
+ * @method static \Andmarruda\Lpb\Discovery\Discovery discovery()
+ * @method static void describePublisherUsing(?callable $resolver)
+ * @method static void crawlerPolicyUsing(?callable $resolver)
+ * @method static void shareImageUsing(?callable $resolver)
+ * @method static void extendStructuredDataUsing(callable $extension)
  * @method static \Symfony\Component\HttpFoundation\Response view(string $slug, ?string $locale = null)
  * @method static \Symfony\Component\HttpFoundation\Response inertia(string $slug, ?string $locale = null)
  *

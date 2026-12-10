@@ -1,13 +1,14 @@
 <?php
 namespace Andmarruda\Lpb\Widgets\Library;
 
+use Andmarruda\Lpb\Discovery\ProvidesMarkdown;
 use Andmarruda\Lpb\Widgets\Schema;
 use Andmarruda\Lpb\Widgets\WidgetDefinition;
 
 /**
  * A title or heading.
  */
-class Heading extends WidgetDefinition
+class Heading extends WidgetDefinition implements ProvidesMarkdown
 {
     public string $name = 'heading';
 
@@ -27,5 +28,15 @@ class Heading extends WidgetDefinition
     public function example(): array
     {
         return ['text' => 'Build pages faster', 'tag' => 'h2', 'align' => 'center'];
+    }
+
+    public function toMarkdown(array $config): ?string
+    {
+        $text = trim((string) ($config['text'] ?? ''));
+        if ($text === '') {
+            return '';
+        }
+        $tag = (string) ($config['tag'] ?? 'h2');
+        return preg_match('/^h([1-6])$/', $tag, $m) ? str_repeat('#', (int) $m[1]) . ' ' . $text : $text;
     }
 }

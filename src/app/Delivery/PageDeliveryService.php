@@ -157,6 +157,27 @@ class PageDeliveryService
     }
 
     /**
+     * The published payload of every published page, in each published
+     * language (ADR 22), for sitemaps and llms files (ADR 23).
+     *
+     * @param string $site
+     * @return list<array>
+     */
+    public function allPublished(string $site = CacheKey::DEFAULT): array
+    {
+        $payloads = [];
+        foreach ($this->pages->getPublished() as $page) {
+            foreach ($this->publishedLocales((string) $page['id'])['versions'] as $version) {
+                $payload = $this->published($version['slug'], $version['locale'], $site);
+                if ($payload !== null) {
+                    $payloads[] = $payload;
+                }
+            }
+        }
+        return $payloads;
+    }
+
+    /**
      * hreflang alternates of a page: each published language with its URL,
      * plus x-default (the page's own language); empty when fewer than two
      * languages are published.
@@ -272,6 +293,9 @@ class PageDeliveryService
         // changed since the publish (and revisions before ADR 22 have none)
         $payload['locale'] = $revision['locale'] ?? Locale::of($this->pages->find($pointer['page_id']) ?? []);
         $payload['dir'] = Locale::dir($payload['locale']);
+        // When it was published, for sitemaps (ADR 23)
+        $publishedAt = $revision['created_at'] ?? null;
+        $payload['published_at'] = $publishedAt instanceof \DateTimeInterface ? $publishedAt->format(DATE_ATOM) : ($publishedAt !== null ? (string) $publishedAt : null);
         return $this->present($payload, (string) $revision['id'], $designVersion);
     }
 

@@ -1,13 +1,16 @@
 <?php
 namespace Andmarruda\Lpb\Widgets\Library;
 
+use Andmarruda\Lpb\Discovery\Offers;
+use Andmarruda\Lpb\Discovery\ProvidesMarkdown;
+use Andmarruda\Lpb\Discovery\ProvidesStructuredData;
 use Andmarruda\Lpb\Widgets\Schema;
 use Andmarruda\Lpb\Widgets\WidgetDefinition;
 
 /**
  * A pricing plan with features.
  */
-class PriceTable extends WidgetDefinition
+class PriceTable extends WidgetDefinition implements ProvidesMarkdown, ProvidesStructuredData
 {
     public string $name = 'price-table';
 
@@ -32,5 +35,35 @@ class PriceTable extends WidgetDefinition
     public function example(): array
     {
         return ['heading' => 'Pro', 'currency' => 'R$', 'price' => '49', 'period' => '/month', 'features' => [['text' => 'Unlimited pages'], ['text' => 'Priority support', 'included' => false]], 'button_text' => 'Choose', 'ribbon' => 'Popular'];
+    }
+
+    public function toMarkdown(array $config): ?string
+    {
+        $heading = trim((string) ($config['heading'] ?? ''));
+        $price = trim(($config['currency'] ?? '') . ' ' . ($config['price'] ?? '') . ' ' . ($config['period'] ?? ''));
+        $lines = ["### {$heading}", '', $price];
+        if (($sub = trim((string) ($config['subheading'] ?? ''))) !== '') {
+            $lines[] = '';
+            $lines[] = $sub;
+        }
+        $features = [];
+        foreach ($config['features'] ?? [] as $feature) {
+            if (($text = trim((string) ($feature['text'] ?? ''))) !== '') {
+                $features[] = ($feature['included'] ?? true) ? "- {$text}" : "- ~~{$text}~~";
+            }
+        }
+        if ($features !== []) {
+            $lines[] = '';
+            array_push($lines, ...$features);
+        }
+        return implode("\n", $lines);
+    }
+
+    public function structuredData(array $config, array $page): array
+    {
+        $included = array_filter($config['features'] ?? [], fn ($f) => ($f['included'] ?? true) && trim((string) ($f['text'] ?? '')) !== '');
+        $description = implode('; ', array_map(fn ($f) => trim((string) $f['text']), $included));
+        $offer = Offers::offer((string) ($config['heading'] ?? ''), (string) ($config['price'] ?? ''), $config['currency'] ?? null, $description !== '' ? $description : ($config['subheading'] ?? null), $config['link']['url'] ?? null);
+        return $offer === null ? [] : [$offer];
     }
 }

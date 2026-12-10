@@ -17,6 +17,18 @@ use Andmarruda\Lpb\Contracts\PageRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageTreeRepositoryInterface;
 use Andmarruda\Lpb\Contracts\PageLocaleRepositoryInterface;
 use Andmarruda\Lpb\Delivery\LocaleUrls;
+use Andmarruda\Lpb\Delivery\DeliveryCache;
+use Andmarruda\Lpb\Contracts\PrerendererInterface;
+use Andmarruda\Lpb\Contracts\ShareImageCapturerInterface;
+use Andmarruda\Lpb\Discovery\Discovery;
+use Andmarruda\Lpb\Events\PagePublished;
+use Andmarruda\Lpb\Discovery\GenerateShareImage;
+use Andmarruda\Lpb\Discovery\HttpPrerenderer;
+use Andmarruda\Lpb\Discovery\HttpShareImageCapturer;
+use Andmarruda\Lpb\Discovery\NullPrerenderer;
+use Andmarruda\Lpb\Discovery\ShareImages;
+use Andmarruda\Lpb\Media\MediaStorage;
+use Illuminate\Http\Client\Factory as HttpClient;
 use Andmarruda\Lpb\Contracts\PublishingServiceInterface;
 use Andmarruda\Lpb\Publishing\PublishingService;
 use Andmarruda\Lpb\Contracts\BlockRepositoryInterface;
@@ -82,6 +94,25 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         $this->app->singleton(Lpb::class);
         $this->app->singleton(LiveSessions::class);
         $this->app->singleton(LocaleUrls::class);
+
+        // Search and AI discovery (ADR 23)
+        $this->app->singleton(Discovery::class);
+        $this->app->singleton(ShareImages::class, fn ($app) => new ShareImages(
+            $app->make(SettingsRepositoryInterface::class),
+            $app->make(MediaStorage::class),
+            $app->bound(ShareImageCapturerInterface::class) ? $app->make(ShareImageCapturerInterface::class) : null,
+            (int) config('laravel-page-builder.share_image.width', 1200),
+            (int) config('laravel-page-builder.share_image.height', 630),
+        ));
+        if (!$this->app->bound(ShareImageCapturerInterface::class) && ($capture = config('laravel-page-builder.share_image.capture_url'))) {
+            $this->app->singleton(ShareImageCapturerInterface::class, fn ($app) => new HttpShareImageCapturer($app->make(HttpClient::class), (string) $capture));
+        }
+        $this->app->singletonIf(PrerendererInterface::class, function ($app) {
+            $url = config('laravel-page-builder.prerender.url');
+            return $url
+                ? new HttpPrerenderer($app->make(HttpClient::class), $app->make(DeliveryCache::class), (string) $url, (float) config('laravel-page-builder.prerender.timeout', 3))
+                : new NullPrerenderer();
+        });
     }
 
     public function boot(): void
@@ -96,11 +127,15 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         Event::listen(TemplateChanged::class, BumpDesignVersion::class);
         Event::listen(MediaChanged::class, BumpDesignVersion::class);
         Event::listen(PageTreeSaved::class, [LiveSessions::class, 'treeSaved']);
+        if (config('laravel-page-builder.share_image.generate', false)) {
+            Event::listen(PagePublished::class, GenerateShareImage::class);
+        }
 
         // Shell views: <x-lpb::head :page="$lpb" />, @lpbPayload and lpb::shell
         $views = __DIR__ . '/../../resources/views';
         $this->loadViewsFrom($views, 'lpb');
         Blade::anonymousComponentPath("{$views}/components", 'lpb');
+        Blade::directive('lpbBody', fn (string $expression) => '<?php echo \\' . Shell::class . '::body(' . ($expression !== '' ? $expression : '$lpb') . '); ?>');
         Blade::directive('lpbPayload', fn (string $expression) => '<?php echo \\' . Shell::class . '::payloadScript(' . ($expression !== '' ? $expression : '$lpb') . '); ?>');
 
         if (config('laravel-page-builder.routes.enabled', true)) {

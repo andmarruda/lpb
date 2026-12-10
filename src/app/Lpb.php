@@ -2,6 +2,9 @@
 namespace Andmarruda\Lpb;
 
 use Andmarruda\Lpb\Delivery\LocaleUrls;
+use Andmarruda\Lpb\Discovery\CrawlerPolicy;
+use Andmarruda\Lpb\Discovery\Discovery;
+use Andmarruda\Lpb\Discovery\PublisherProfile;
 use Andmarruda\Lpb\Delivery\PageDeliveryService;
 use Andmarruda\Lpb\ValueObjects\CacheKey;
 use Andmarruda\Lpb\Http\Shell;
@@ -83,6 +86,61 @@ class Lpb
     public function reusableMediaUsing(?callable $filter): void
     {
         $this->packages()->reusableMediaUsing($filter);
+    }
+
+    /**
+     * Search and AI discovery (ADR 23): the head, structured data, markdown
+     * versions, crawl files (robots(), sitemap(), llms(), llmsFull()) and
+     * share images of delivered payloads.
+     *
+     * @return Discovery
+     */
+    public function discovery(): Discovery
+    {
+        return Container::getInstance()->make(Discovery::class);
+    }
+
+    /**
+     * Who publishes the pages (ADR 23), written as schema.org data and used
+     * in the head and in llms.txt. lpb checks shapes, never values.
+     *
+     * @param callable(array $page): (array|PublisherProfile|null)|null $resolver The payload's page record with its locale; null removes it
+     */
+    public function describePublisherUsing(?callable $resolver): void
+    {
+        $this->discovery()->describePublisherUsing($resolver);
+    }
+
+    /**
+     * How crawlers may read the pages (ADR 23): robots.txt rules, indexing
+     * and the llms files. Without a resolver everything is allowed.
+     *
+     * @param callable(array|null $page): (array|CrawlerPolicy|null)|null $resolver Null page for site-wide files; null removes it
+     */
+    public function crawlerPolicyUsing(?callable $resolver): void
+    {
+        $this->discovery()->crawlerPolicyUsing($resolver);
+    }
+
+    /**
+     * The share image of a page when seo.og_image is empty (ADR 23): the
+     * resolver wins over a generated image.
+     *
+     * @param callable(array $page): (array{url: string, width?: int, height?: int, alt?: string}|null)|null $resolver
+     */
+    public function shareImageUsing(?callable $resolver): void
+    {
+        $this->discovery()->shareImageUsing($resolver);
+    }
+
+    /**
+     * Add to or change every page's schema.org graph (ADR 23).
+     *
+     * @param callable(array $graph, array $page): array $extension
+     */
+    public function extendStructuredDataUsing(callable $extension): void
+    {
+        $this->discovery()->extendStructuredDataUsing($extension);
     }
 
     /**

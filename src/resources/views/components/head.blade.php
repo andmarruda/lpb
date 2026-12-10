@@ -1,41 +1,61 @@
 {{--
-    Server-rendered <head> metadata of a page payload: title, SEO tags,
-    canonical link, hreflang links to the page's published languages
-    (ADR 22) and the page's metatags. Usage: <x-lpb::head :page="$lpb" />
+    Server-rendered <head> metadata of a page payload (ADR 23): title,
+    description, canonical, robots, hreflang links to the page's published
+    languages (ADR 22), Open Graph and Twitter cards, the share image, the
+    schema.org graph, the markdown version and the page's metatags.
+    Values the editor or the host set in seo win over derived ones.
+
+    Usage: <x-lpb::head :page="$lpb" /> (add :preview="true" for a draft preview)
 --}}
-@props(['page'])
+@props(['page', 'preview' => false])
 @php
-    $seo = $page['page']['seo'] ?? [];
-    $title = $seo['title'] ?? $page['page']['title'] ?? '';
-    $ogTitle = $seo['og_title'] ?? $title;
-    $ogDescription = $seo['og_description'] ?? $seo['description'] ?? null;
+    $head = app(\Andmarruda\Lpb\Discovery\Discovery::class)->head($page, (bool) $preview);
 @endphp
-<title>{{ $title }}</title>
-@if (!empty($seo['description']))
-<meta name="description" content="{{ $seo['description'] }}">
+<title>{{ $head['title'] }}</title>
+@if ($head['description'])
+<meta name="description" content="{{ $head['description'] }}">
 @endif
-@if (!empty($seo['robots']))
-<meta name="robots" content="{{ $seo['robots'] }}">
+@if ($head['robots'])
+<meta name="robots" content="{{ $head['robots'] }}">
 @endif
-@if (!empty($seo['canonical']))
-<link rel="canonical" href="{{ $seo['canonical'] }}">
-<meta property="og:url" content="{{ $seo['canonical'] }}">
-@endif
-@foreach ($page['alternates'] ?? [] as $alternate)
+<link rel="canonical" href="{{ $head['canonical'] }}">
+@foreach ($head['alternates'] as $alternate)
 <link rel="alternate" hreflang="{{ $alternate['locale'] }}" href="{{ $alternate['url'] }}">
 @endforeach
+@if ($head['markdown'])
+<link rel="alternate" type="text/markdown" href="{{ $head['markdown'] }}">
+@endif
 <meta property="og:type" content="website">
-@if (!empty($page['locale']))
-<meta property="og:locale" content="{{ str_replace('-', '_', $page['locale']) }}">
+<meta property="og:url" content="{{ $head['canonical'] }}">
+@if ($head['site_name'])
+<meta property="og:site_name" content="{{ $head['site_name'] }}">
 @endif
-<meta property="og:title" content="{{ $ogTitle }}">
-@if ($ogDescription)
-<meta property="og:description" content="{{ $ogDescription }}">
+@if ($head['locale'])
+<meta property="og:locale" content="{{ str_replace('-', '_', $head['locale']) }}">
 @endif
-@if (!empty($seo['og_image']))
-<meta property="og:image" content="{{ $seo['og_image'] }}">
+<meta property="og:title" content="{{ $head['og_title'] }}">
+@if ($head['og_description'])
+<meta property="og:description" content="{{ $head['og_description'] }}">
+@endif
+@if ($head['image'])
+<meta property="og:image" content="{{ $head['image']['url'] }}">
+@if ($head['image']['width'])
+<meta property="og:image:width" content="{{ $head['image']['width'] }}">
+<meta property="og:image:height" content="{{ $head['image']['height'] }}">
+@endif
+@if ($head['image']['alt'])
+<meta property="og:image:alt" content="{{ $head['image']['alt'] }}">
+@endif
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{ $head['image']['url'] }}">
+@else
+<meta name="twitter:card" content="summary">
 @endif
+<meta name="twitter:title" content="{{ $head['og_title'] }}">
+@if ($head['og_description'])
+<meta name="twitter:description" content="{{ $head['og_description'] }}">
+@endif
+{!! $head['json_ld'] !!}
 @foreach ($page['page']['metatags'] ?? [] as $tag)
 @if (isset($tag['property']))
 <meta property="{{ $tag['property'] }}" content="{{ $tag['content'] }}">

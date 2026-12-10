@@ -1,13 +1,14 @@
 <?php
 namespace Andmarruda\Lpb\Widgets\Library;
 
+use Andmarruda\Lpb\Discovery\ProvidesMarkdown;
 use Andmarruda\Lpb\Widgets\Schema;
 use Andmarruda\Lpb\Widgets\WidgetDefinition;
 
 /**
  * A call-to-action button.
  */
-class Button extends WidgetDefinition
+class Button extends WidgetDefinition implements ProvidesMarkdown
 {
     public string $name = 'button';
 
@@ -30,5 +31,12 @@ class Button extends WidgetDefinition
     public function example(): array
     {
         return ['text' => 'Get started', 'link' => ['url' => '/start'], 'variant' => 'primary', 'size' => 'md'];
+    }
+
+    public function toMarkdown(array $config): ?string
+    {
+        $text = trim((string) ($config['text'] ?? ''));
+        $url = $config['link']['url'] ?? null;
+        return $text === '' ? '' : (is_string($url) && $url !== '' ? "[{$text}]({$url})" : $text);
     }
 }

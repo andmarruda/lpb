@@ -1,6 +1,7 @@
 <?php
 namespace Andmarruda\Lpb\Http;
 
+use Andmarruda\Lpb\Contracts\PrerendererInterface;
 use Andmarruda\Lpb\Contracts\TemplateRepositoryInterface;
 use Illuminate\Contracts\View\Factory as Views;
 
@@ -29,6 +30,20 @@ class Shell
         $view = $templateId ? ($this->templates->find($templateId)['view_path'] ?? null) : null;
 
         return is_string($view) && $view !== '' && $this->views->exists($view) ? $view : self::DEFAULT_VIEW;
+    }
+
+    /**
+     * The page body (ADR 23): #lpb-app with the server-rendered markup when
+     * the prerenderer gives any (the frontend packages then hydrate it), and
+     * the payload script.
+     *
+     * @param array $payload
+     * @return string
+     */
+    public static function body(array $payload): string
+    {
+        $html = app(PrerendererInterface::class)->render($payload);
+        return '<div id="lpb-app"' . ($html !== null ? ' data-lpb-prerendered' : '') . '>' . ($html ?? '') . '</div>' . self::payloadScript($payload);
     }
 
     /**

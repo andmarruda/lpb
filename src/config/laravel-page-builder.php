@@ -267,5 +267,33 @@ return [
         'timeout' => 10,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Search and AI Discovery (ADR 23)
+    |--------------------------------------------------------------------------
+    |
+    | prerender.url: a Node endpoint that renders the page body with the
+    | frontend packages' prerender(); empty keeps the body empty (built in the
+    | browser). discovery.routes: serve /robots.txt, /sitemap.xml, /llms.txt,
+    | /llms-full.txt and /{slug}.md next to routes.pages. share_image: the
+    | generated share image; capture_url is an endpoint that takes the
+    | picture, and generate takes it on every publish of a page lpb serves.
+    |
+    */
+    'prerender' => [
+        'url' => env('LPB_PRERENDER_URL'),
+        'timeout' => (float) env('LPB_PRERENDER_TIMEOUT', 3),
+    ],
+
+    'discovery' => [
+        'routes' => env('LPB_DISCOVERY_ROUTES', false),
+    ],
+
+    'share_image' => [
+        'capture_url' => env('LPB_SHARE_IMAGE_CAPTURE_URL'),
+        'generate' => env('LPB_SHARE_IMAGE_GENERATE', false),
+        'width' => 1200,
+        'height' => 630,
+    ],
 
 ];

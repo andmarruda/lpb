@@ -1,13 +1,14 @@
 <?php
 namespace Andmarruda\Lpb\Widgets\Library;
 
+use Andmarruda\Lpb\Discovery\ProvidesMarkdown;
 use Andmarruda\Lpb\Widgets\Schema;
 use Andmarruda\Lpb\Widgets\WidgetDefinition;
 
 /**
  * A list of items with icons.
  */
-class IconList extends WidgetDefinition
+class IconList extends WidgetDefinition implements ProvidesMarkdown
 {
     public string $name = 'icon-list';
 
@@ -25,5 +26,18 @@ class IconList extends WidgetDefinition
     public function example(): array
     {
         return ['items' => [['text' => 'Free shipping', 'icon' => 'check'], ['text' => '24/7 support', 'icon' => 'check']]];
+    }
+
+    public function toMarkdown(array $config): ?string
+    {
+        $lines = [];
+        foreach ($config['items'] ?? [] as $item) {
+            $text = trim((string) ($item['text'] ?? ''));
+            $url = $item['link']['url'] ?? null;
+            if ($text !== '') {
+                $lines[] = '- ' . (is_string($url) && $url !== '' ? "[{$text}]({$url})" : $text);
+            }
+        }
+        return implode("\n", $lines);
     }
 }
