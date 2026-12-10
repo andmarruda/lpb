@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1-beta.8] — 2026-12-10
+
 ### Added
 - Search and AI discovery of published pages (ADR 23). lpb generates every
   artifact from generic host inputs and never decides them:
