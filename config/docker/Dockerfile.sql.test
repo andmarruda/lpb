@@ -18,7 +18,10 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
 
-RUN composer create-project laravel/laravel laravel-test --prefer-dist --no-interaction
+# The test app is throwaway. Packagist flags every Laravel 12 release with an advisory, and
+# Composer then refuses to install any of them on PHP 8.2, which Laravel 13 doesn't support.
+RUN composer config --global policy.advisories.block false \
+    && composer create-project laravel/laravel laravel-test --prefer-dist --no-interaction
 
 WORKDIR /app/laravel-test
 
