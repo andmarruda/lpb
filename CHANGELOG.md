@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1-beta.9] — 2026-12-12
+
 Fixes and additions from AproveitaJá's builder report (ADRs 24–28).
 
 ### Added
