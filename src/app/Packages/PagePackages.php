@@ -436,7 +436,8 @@ class PagePackages
         $file = $writer->put(PackageLayout::mediaFile($key), $contents);
 
         $parts = [];
-        foreach ($this->parts->all($record['id']) as $part) {
+        // An image's parts are its variants: the importing site makes its own
+        foreach ($record['mime_type'] === 'image/svg+xml' ? $this->parts->all($record['id']) : [] as $part) {
             $bytes = $this->storage->partContents($record, $part) ?? throw new PagePackageException("Part '{$part['name']}' of media {$record['id']} is missing.");
             $writer->put(PackageLayout::partFile($key, $part['name'], pathinfo((string) $part['path'], PATHINFO_EXTENSION) ?: 'bin'), $bytes);
             $parts[] = $part['name'];
@@ -447,7 +448,7 @@ class PagePackages
             'mime_type' => $record['mime_type'],
             'size' => $file['size'],
             'sha256' => $file['sha256'],
-            'meta' => self::plain($record['meta'] ?? []) ?: new \stdClass(),
+            'meta' => self::plain(array_diff_key((array) ($record['meta'] ?? []), ['variants' => true])) ?: new \stdClass(),
             'collection' => $record['collection'] ?? null,
             'parts' => $parts,
         ];

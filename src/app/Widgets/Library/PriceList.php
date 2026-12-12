@@ -21,7 +21,7 @@ class PriceList extends WidgetDefinition implements ProvidesMarkdown, ProvidesSt
     public function schema(Schema $s): Schema
     {
         return $s
-            ->array('items', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(200)->string('price')->translatable()->required()->maxLength(40)->string('description')->translatable()->maxLength(500)->media('image')->link('link')->translatable())->required()->label('Items');
+            ->array('items', fn (Schema $i) => $i->string('title')->translatable()->required()->maxLength(200)->string('price')->translatable()->required()->maxLength(40)->number('offer_price')->min(0)->max(1000000000)->label('Full price (number)')->string('offer_currency')->translatable(false)->maxLength(3)->pattern('^[A-Z]{3}$')->label('Currency code')->string('description')->translatable()->maxLength(500)->media('image')->link('link')->translatable())->required()->label('Items');
     }
 
     public function example(): array
@@ -47,7 +47,7 @@ class PriceList extends WidgetDefinition implements ProvidesMarkdown, ProvidesSt
     {
         $offers = [];
         foreach ($config['items'] ?? [] as $item) {
-            $offer = Offers::offer((string) ($item['title'] ?? ''), (string) ($item['price'] ?? ''), null, $item['description'] ?? null, $item['link']['url'] ?? null);
+            $offer = Offers::offer((string) ($item['title'] ?? ''), (string) ($item['price'] ?? ''), null, $item['description'] ?? null, $item['link']['url'] ?? null, $item['offer_price'] ?? null, $item['offer_currency'] ?? null);
             if ($offer !== null) {
                 $offers[] = $offer;
             }

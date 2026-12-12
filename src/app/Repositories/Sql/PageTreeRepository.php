@@ -66,6 +66,7 @@ class PageTreeRepository implements PageTreeRepositoryInterface
                     'page_id' => $pageId,
                     'parent_id' => $block['parent_id'],
                     'type' => $block['type'],
+                    'anchor' => $block['anchor'],
                     'order' => $block['order'],
                     'styles' => json_encode($block['styles'], JSON_THROW_ON_ERROR),
                     'created_at' => $now,
@@ -89,7 +90,7 @@ class PageTreeRepository implements PageTreeRepositoryInterface
             // Parents come before their children, so the parent foreign key holds row by row
             $blocks = $this->blocks->getConnection()->table($this->blocks->getTable());
             foreach (array_chunk($blockRows, self::CHUNK) as $chunk) {
-                $blocks->clone()->upsert($chunk, ['id'], ['parent_id', 'type', 'order', 'styles', 'updated_at']);
+                $blocks->clone()->upsert($chunk, ['id'], ['parent_id', 'type', 'anchor', 'order', 'styles', 'updated_at']);
             }
             $this->blocks->newQuery()->where('page_id', $pageId)->whereNotIn('id', $blockIds)->delete();
 

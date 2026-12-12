@@ -267,4 +267,48 @@ trait HttpApiScenario
         $this->assertSame('Lpb/Page', $inertia['component']);
         $this->assertSame('Welcome', $inertia['props']['page']['blocks'][0]['widgets'][0]['config']['title']);
     }
+
+    /**
+     * Test block anchors are stored, duplicates are refused, broken in-page links warn, and the anchors list (ADR 28)
+     */
+    public function test_anchors_and_link_warnings(): void
+    {
+        $this->editor();
+        $page = $this->postJson(self::API . '/editor/pages', ['title' => 'Home', 'slug' => 'home'])->assertCreated()->json();
+
+        $tree = $this->heroTree('Welcome');
+        $tree['blocks'][0]['anchor'] = 'prices';
+        $tree['blocks'][0]['widgets'][0]['config']['buttons'] = [['label' => 'See', 'url' => '#prices'], ['label' => 'Talk', 'url' => '#contato']];
+        $tree['blocks'][] = ['id' => Ulid::generate(), 'type' => 'flex', 'anchor' => 'faq', 'styles' => [], 'children' => [], 'widgets' => []];
+
+        $saved = $this->putJson(self::API . "/editor/pages/{$page['id']}/tree", ['tree' => $tree, 'expected_version' => $page['tree_version']])->assertOk()->json();
+        $this->assertSame([[
+            'path' => '/blocks/0/widgets/0/config/buttons/1/url',
+            'message' => 'This link points to #contato, which is not on the page. The ids on the page are: faq, prices.',
+        ]], $saved['warnings']);
+
+        $read = $this->getJson(self::API . "/editor/pages/{$page['id']}")->assertOk()->json();
+        $this->assertSame('prices', $read['tree']['blocks'][0]['anchor']);
+        $this->assertSame('faq', $read['tree']['blocks'][1]['anchor']);
+
+        $this->getJson(self::API . "/editor/pages/{$page['id']}/anchors")->assertOk()->assertExactJson(['data' => [
+            ['id' => 'prices', 'path' => '/blocks/0/anchor', 'kind' => 'block'],
+            ['id' => 'faq', 'path' => '/blocks/1/anchor', 'kind' => 'block'],
+        ]]);
+
+        $tree['blocks'][0]['widgets'][0]['config']['buttons'][1]['url'] = '#faq';
+        $clean = $this->putJson(self::API . "/editor/pages/{$page['id']}/tree", ['tree' => $tree, 'expected_version' => $saved['tree_version']])->assertOk()->json();
+        $this->assertArrayNotHasKey('warnings', $clean);
+
+        $duplicate = $tree;
+        $duplicate['blocks'][0]['anchor'] = 'faq';
+        $this->putJson(self::API . "/editor/pages/{$page['id']}/tree", ['tree' => $duplicate, 'expected_version' => $clean['tree_version']])
+            ->assertUnprocessable()->assertJsonPath('errors.0.path', '/blocks/1/anchor')
+            ->assertJsonPath('errors.0.message', "The id 'faq' is already used at /blocks/0/anchor; ids on a page must be unique.");
+
+        $invalid = $tree;
+        $invalid['blocks'][1]['anchor'] = '1 bad';
+        $this->putJson(self::API . "/editor/pages/{$page['id']}/tree", ['tree' => $invalid, 'expected_version' => $clean['tree_version']])
+            ->assertUnprocessable()->assertJsonPath('errors.0.path', '/blocks/1/anchor');
+    }
 }

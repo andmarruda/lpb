@@ -26,17 +26,17 @@ class Scene extends WidgetDefinition
     /** A name of EASINGS or EASING_PRESETS, or cubic-bezier(x1, y1, x2, y2) */
     public const EASING_PATTERN = '^(linear|ease-in|ease-out|ease-in-out|step|back-in|back-out|back-in-out|bounce-out|elastic-out|spring|cubic-bezier\\(\\s*[-+]?(\\d+(\\.\\d+)?|\\.\\d+)\\s*,\\s*[-+]?(\\d+(\\.\\d+)?|\\.\\d+)\\s*,\\s*[-+]?(\\d+(\\.\\d+)?|\\.\\d+)\\s*,\\s*[-+]?(\\d+(\\.\\d+)?|\\.\\d+)\\s*\\))$';
 
-    public const MAX_LAYERS = 20;
+    public const MAX_LAYERS = 24;
 
-    public const MAX_KEYFRAMES = 12;
+    public const MAX_KEYFRAMES = 16;
 
     public const MAX_FRAMES = 60;
 
-    public const MAX_LOOPS = 3;
+    public const MAX_LOOPS = 4;
 
     public const MAX_LOOP_KEYFRAMES = 6;
 
-    public const MAX_CAMERA_KEYFRAMES = 12;
+    public const MAX_CAMERA_KEYFRAMES = 16;
 
     /** Largest part of an aspect ratio W:H */
     public const MAX_ASPECT = 32;
@@ -68,6 +68,8 @@ class Scene extends WidgetDefinition
             ->color('background_color')->label('Background colour')
             ->string('aspect')->maxLength(5)->pattern('^(none|[1-9]\\d?:[1-9]\\d?)$')->default('none')->label('Stage aspect ratio')->help('none, or W:H such as 16:9; bands fill the rest of the frame.')
             ->color('aspect_fill')->label('Band colour')
+            ->enum('stage_align', ['top', 'center', 'bottom'])->default('top')->label('Stage position')->help('Where a scroll stage shorter than the screen sits: the band goes below (top), on both sides (center) or above (bottom).')
+            ->enum('camera_bounds', ['stage', 'free'])->default('stage')->label('Camera limits')->help('stage: the camera stops at the stage edges, so the band never shows; free: it may pan past them.')
             ->array('camera', fn (Schema $c) => $c
                 ->number('at')->required()->min(0)->max(1)->label('At')
                 ->number('x')->min(-200)->max(200)->label('X (% of the stage)')
@@ -80,6 +82,10 @@ class Scene extends WidgetDefinition
                 ->number('from')->min(0)->max(1)->default(0)->label('From')
                 ->number('to')->min(0)->max(1)->default(1)->label('To')
                 ->enum('position', Placement::ANCHORS)->default('bottom')->label('Position')
+                ->array('positions', fn (Schema $p) => $p
+                    ->string('breakpoint')->translatable(false)->required()->maxLength(40)->label('Breakpoint')
+                    ->enum('position', Placement::ANCHORS)->required()->label('Position')
+                )->max(Placement::MAX)->label('Position by screen size')->help('Overrides the position at a breakpoint.')
             )->max(10)->label('Captions')
             ->array('layers', fn (Schema $l) => $l
                 ->enum('type', self::LAYER_TYPES)->default('image')->label('Type')
@@ -115,8 +121,8 @@ class Scene extends WidgetDefinition
     private static function keyframe(Schema $k, bool $progress): Schema
     {
         $k->number('at')->required()->min(0)->max(1)->label('At')
-            ->number('x')->min(-200)->max(200)->label('X (% of width)')
-            ->number('y')->min(-200)->max(200)->label('Y (% of height)')
+            ->number('x')->min(-200)->max(200)->label('X (% of the stage)')
+            ->number('y')->min(-200)->max(200)->label('Y (% of the stage)')
             ->number('scale')->min(0)->max(10)->label('Scale')
             ->number('scale_x')->min(0)->max(10)->label('Scale X')->help('Multiplies scale: squash and stretch.')
             ->number('scale_y')->min(0)->max(10)->label('Scale Y')
@@ -184,9 +190,51 @@ class Scene extends WidgetDefinition
             if (($caption['from'] ?? 0) > ($caption['to'] ?? 1)) {
                 $errors[] = ['path' => JsonPointer::append('', 'captions', $index, 'to'), 'message' => 'A caption must end after it starts.'];
             }
+            array_push($errors, ...Placement::validate($caption['positions'] ?? [], JsonPointer::append('', 'captions', $index, 'positions'), $breakpoints));
         }
 
         return $errors;
+    }
+
+    /**
+     * Camera keyframes that would show the band around the stage. The
+     * renderers clamp them, so they are warnings, not errors (ADR 25). At
+     * zoom z the view is 100/z % of the stage, so its center moves at most
+     * 50 - 50/z % from the middle.
+     */
+    public function warnings(array $config): array
+    {
+        if (($config['camera_bounds'] ?? 'stage') === 'free') {
+            return [];
+        }
+        $warnings = [];
+        $x = 0.0;
+        $y = 0.0;
+        $zoom = 1.0;
+        foreach ($config['camera'] ?? [] as $index => $keyframe) {
+            // An omitted value keeps the previous keyframe's
+            $x = (float) ($keyframe['x'] ?? $x);
+            $y = (float) ($keyframe['y'] ?? $y);
+            $zoom = (float) ($keyframe['zoom'] ?? $zoom);
+            $limit = max(0.0, 50 - 50 / $zoom);
+            $past = [];
+            foreach (['x' => [$x, 'right', 'left'], 'y' => [$y, 'bottom', 'top']] as [$value, $positive, $negative]) {
+                $over = abs($value) - $limit;
+                if ($over > 0.01) {
+                    $past[] = 'it goes ' . round($over, 1) . '% past the stage\'s ' . ($value > 0 ? $positive : $negative) . ' edge';
+                }
+            }
+            if ($zoom < 1) {
+                $past[] = 'a zoom below 1 shows it on every side';
+            }
+            if ($past !== []) {
+                $warnings[] = [
+                    'path' => JsonPointer::append('', 'camera', $index),
+                    'message' => 'The camera at ' . $keyframe['at'] . ' would show the band around the stage: ' . implode(', and ', $past) . '. It stops at the edge; set camera_bounds to free to allow it.',
+                ];
+            }
+        }
+        return $warnings;
     }
 
     /**

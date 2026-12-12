@@ -17,12 +17,13 @@ class ImageBox extends WidgetDefinition
 
     public function schema(Schema $s): Schema
     {
-        return $s
+        $s
             ->media('image')->required()->label('Image')
             ->string('title')->translatable()->required()->maxLength(200)->label('Title')
             ->richText('description')->label('Description')
             ->link('link')->translatable()->label('Link')
             ->enum('position', ['top', 'left', 'right'])->default('top')->label('Image position');
+        return ImageLoading::fields($s);
     }
 
     public function example(): array

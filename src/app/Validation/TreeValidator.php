@@ -19,13 +19,19 @@ use Andmarruda\Lpb\Widgets\WidgetRegistry;
  */
 final class TreeValidator
 {
-    private const BLOCK_KEYS = ['id', 'type', 'styles', 'widgets', 'children'];
+    private const BLOCK_KEYS = ['id', 'type', 'anchor', 'styles', 'widgets', 'children'];
+
+    /** An element id an in-page link can point at (ADR 28); the anchor widget uses the same */
+    public const ANCHOR_PATTERN = '/^[A-Za-z][A-Za-z0-9_-]*$/';
     private const WIDGET_KEYS = ['id', 'widget', 'schema_version', 'config', 'styles'];
     private const MAX_ERRORS = 50;
 
     private array $errors = [];
 
     private array $ids = [];
+
+    /** @var array<string, string> Element ids on the page (block anchors and anchor widgets) and where they are */
+    private array $anchors = [];
 
     public function __construct(private WidgetRegistry $widgets, private StyleValidator $styles, private TreeLimits $limits)
     {
@@ -45,6 +51,7 @@ final class TreeValidator
     {
         $this->errors = [];
         $this->ids = [];
+        $this->anchors = [];
 
         $blocks = $tree['blocks'] ?? null;
         if (!is_array($blocks) || !array_is_list($blocks)) {
@@ -94,9 +101,20 @@ final class TreeValidator
                 $children = [];
             }
 
-            $normalized[] = [
+            $node = [
                 'id' => $this->id($block['id'] ?? null, JsonPointer::append($at, 'id')),
                 'type' => $type,
+            ];
+            $anchor = $block['anchor'] ?? null;
+            if ($anchor !== null && $anchor !== '') {
+                if (!is_string($anchor) || strlen($anchor) > 100 || !preg_match(self::ANCHOR_PATTERN, $anchor)) {
+                    $this->error(JsonPointer::append($at, 'anchor'), 'anchor must start with a letter and have only letters, digits, - and _, at most 100 characters.');
+                } else {
+                    $this->anchor($anchor, JsonPointer::append($at, 'anchor'));
+                    $node['anchor'] = $anchor;
+                }
+            }
+            $normalized[] = $node + [
                 'styles' => $this->styles($block['styles'] ?? [], JsonPointer::append($at, 'styles')),
                 'widgets' => $this->widgets($widgets, JsonPointer::append($at, 'widgets')),
                 'children' => $this->blocks($children, JsonPointer::append($at, 'children')),
@@ -131,6 +149,9 @@ final class TreeValidator
 
             [$config, $version, $errors] = $this->widgets->check($name, $widget['config'] ?? [], $schemaVersion, $at);
             array_push($this->errors, ...$errors);
+            if ($name === 'anchor' && $errors === [] && is_string($config['id'] ?? null)) {
+                $this->anchor($config['id'], JsonPointer::append($at, 'config', 'id'));
+            }
 
             $normalized[] = [
                 'id' => $id,
@@ -156,6 +177,18 @@ final class TreeValidator
         }
         $this->ids[$id] ??= $path;
         return $id;
+    }
+
+    /**
+     * Two elements with one id: the second never receives a link.
+     */
+    private function anchor(string $anchor, string $path): void
+    {
+        if (isset($this->anchors[$anchor])) {
+            $this->error($path, "The id '{$anchor}' is already used at {$this->anchors[$anchor]}; ids on a page must be unique.");
+            return;
+        }
+        $this->anchors[$anchor] = $path;
     }
 
     private function styles(mixed $styles, string $path): array

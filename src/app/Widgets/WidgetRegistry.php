@@ -100,6 +100,7 @@ class WidgetRegistry
             'category' => $definition->category,
             'schema' => $this->schema($definition->name),
             'example' => $definition->example(),
+            'variables' => $definition->variables(),
         ], $this->all()));
     }
 

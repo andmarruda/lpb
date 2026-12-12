@@ -170,6 +170,7 @@ final class SceneSvg
             'width' => $width,
             'height' => $height,
             'aspect' => self::aspect($width, $height),
+            'background_color' => self::background($base, $viewBox),
             'parts' => $parts,
             'layers' => $layers,
         ];
@@ -197,7 +198,65 @@ final class SceneSvg
                 'depth' => $layer['depth'],
             ], fn ($value) => $value !== null);
         }
-        return ['aspect' => $import['aspect'], 'layers' => $layers];
+        return array_filter([
+            'aspect' => $import['aspect'],
+            'background_color' => $import['background_color'] ?? null,
+        ], fn ($value) => $value !== null) + ['layers' => $layers];
+    }
+
+    /**
+     * What an agent should know about the suggested config (ADR 25), such
+     * as the ratio written reduced.
+     *
+     * @return array{aspect_note?: string}
+     */
+    public static function notes(array $import): array
+    {
+        $width = $import['width'] ?? 0;
+        $height = $import['height'] ?? 0;
+        $aspect = $import['aspect'] ?? 'none';
+        if ($aspect === 'none' || floor($width) !== $width || floor($height) !== $height) {
+            return [];
+        }
+        $size = (int) $width . ':' . (int) $height;
+        return $size === $aspect ? [] : ['aspect_note' => "{$aspect} is the same ratio as the drawing's {$size}, written reduced."];
+    }
+
+    /**
+     * The drawing's background: a first base element that is a rect over
+     * the whole viewBox with a solid hex fill.
+     *
+     * @param DOMElement[] $base Elements outside groups, in order
+     */
+    private static function background(array $base, array $viewBox): ?string
+    {
+        $first = $base[0] ?? null;
+        if (!$first instanceof DOMElement || strtolower($first->localName) !== 'rect') {
+            return null;
+        }
+        [$minX, $minY, $width, $height] = $viewBox;
+        $length = fn (string $attribute, float $full): ?float => match (true) {
+            $first->getAttribute($attribute) === '' => in_array($attribute, ['x', 'y'], true) ? 0.0 : null,
+            str_ends_with($first->getAttribute($attribute), '%') => (float) $first->getAttribute($attribute) / 100 * $full,
+            is_numeric($first->getAttribute($attribute)) => (float) $first->getAttribute($attribute),
+            default => null,
+        };
+        $x = $length('x', $width);
+        $y = $length('y', $height);
+        $w = $length('width', $width);
+        $h = $length('height', $height);
+        if ($x === null || $y === null || $w === null || $h === null || $x > $minX || $y > $minY || $x + $w < $minX + $width || $y + $h < $minY + $height) {
+            return null;
+        }
+        $fill = $first->getAttribute('fill');
+        if (preg_match('/(?:^|;)\s*fill\s*:\s*([^;]+)/i', $first->getAttribute('style'), $match)) {
+            $fill = $match[1];
+        }
+        $fill = strtolower(trim($fill));
+        if (!preg_match('/^#([0-9a-f]{3}|[0-9a-f]{6})$/', $fill)) {
+            return null;
+        }
+        return strlen($fill) === 4 ? '#' . $fill[1] . $fill[1] . $fill[2] . $fill[2] . $fill[3] . $fill[3] : $fill;
     }
 
     /**
@@ -213,13 +272,17 @@ final class SceneSvg
         $previous = libxml_use_internal_errors(true);
         try {
             $loaded = $doc->loadXML($xml, LIBXML_NONET);
+            $errors = libxml_get_errors();
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
         }
-        $root = $loaded ? $doc->documentElement : null;
+        if (!$loaded) {
+            throw new InvalidValueException(self::parseError($errors[0] ?? null));
+        }
+        $root = $doc->documentElement;
         if (!$root instanceof DOMElement || $doc->doctype !== null || $root->localName !== 'svg' || $root->namespaceURI !== self::SVG) {
-            throw new InvalidValueException('The file is not a well-formed SVG.');
+            throw new InvalidValueException('The file is not an SVG: its root element must be <svg> in the SVG namespace (xmlns="http://www.w3.org/2000/svg").');
         }
 
         $count = 0;
@@ -447,18 +510,51 @@ final class SceneSvg
     }
 
     /**
-     * data-lpb-origin in user units, as percent of the layer's box.
+     * Where a parse failed and the usual cause (ADR 25): libxml's first
+     * error, with its line and column.
+     */
+    private static function parseError(?\LibXMLError $error): string
+    {
+        if ($error === null) {
+            return 'The file is not a well-formed SVG.';
+        }
+        $message = trim($error->message);
+        $hint = match (true) {
+            str_contains($message, 'EntityRef') || str_contains($message, 'xmlParseCharRef') => ' An & in text or in an attribute must be written &amp;.',
+            str_contains($message, 'Namespace prefix') => ' Declare the prefix on the <svg> element, for example xmlns:xlink="http://www.w3.org/1999/xlink", or remove the prefixed attributes.',
+            str_contains($message, 'tag mismatch') || str_contains($message, 'Premature end') || str_contains($message, 'EndTag') => ' An element is not closed, or is closed in the wrong order.',
+            str_contains($message, 'AttValue') || str_contains($message, 'attributes construct') => ' An attribute value is missing its quotes, or has a " inside it (write &quot;).',
+            default => '',
+        };
+        return "The SVG is not well formed at line {$error->line}, column {$error->column}: {$message}.{$hint}";
+    }
+
+    /**
+     * data-lpb-origin as percent of the layer's box: given in the drawing's
+     * units (viewBox), or already in percent of the group's box with %.
      */
     private static function origin(DOMElement $group, string $name, array $box): ?array
     {
         if (!$group->hasAttribute('data-lpb-origin')) {
             return null;
         }
-        $point = self::numbers($group->getAttribute('data-lpb-origin'));
-        if ($point === null || count($point) !== 2) {
-            throw new InvalidValueException("data-lpb-origin of '{$name}' must be \"x y\" in the drawing's units.");
+        $value = trim($group->getAttribute('data-lpb-origin'));
+        $percent = substr_count($value, '%');
+        if ($percent === 2) {
+            $point = self::numbers(str_replace('%', '', $value));
+            if ($point === null || count($point) !== 2) {
+                throw new InvalidValueException("data-lpb-origin of '{$name}' must be \"x y\" in the drawing's units (viewBox), or \"x% y%\" of the group's box.");
+            }
+            $origin = ['x' => round($point[0], 2), 'y' => round($point[1], 2)];
+        } elseif ($percent !== 0) {
+            throw new InvalidValueException("data-lpb-origin of '{$name}' mixes units: give both values in the drawing's units, or both in percent.");
+        } else {
+            $point = self::numbers($value);
+            if ($point === null || count($point) !== 2) {
+                throw new InvalidValueException("data-lpb-origin of '{$name}' must be \"x y\" in the drawing's units (viewBox), or \"x% y%\" of the group's box.");
+            }
+            $origin = ['x' => round(($point[0] - $box[0]) / $box[2] * 100, 2), 'y' => round(($point[1] - $box[1]) / $box[3] * 100, 2)];
         }
-        $origin = ['x' => round(($point[0] - $box[0]) / $box[2] * 100, 2), 'y' => round(($point[1] - $box[1]) / $box[3] * 100, 2)];
         if (min($origin) < -100 || max($origin) > 200) {
             throw new InvalidValueException("data-lpb-origin of '{$name}' is too far outside the layer (from -100% to 200% of its box).");
         }

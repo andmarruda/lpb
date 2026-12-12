@@ -17,11 +17,13 @@ class PageMarkdown
 
     /**
      * @param array $payload A delivered payload (published or preview)
+     * @param string|null $url The page's URL: anchored sections (ADR 28) then
+     *     get their fragment URL under their heading, so a section can be cited
      */
-    public function render(array $payload): string
+    public function render(array $payload, ?string $url = null): string
     {
         $parts = [];
-        $this->blocks($payload['blocks'] ?? [], $parts);
+        $this->blocks($payload['blocks'] ?? [], $parts, $url);
         $body = trim(implode("\n\n", array_filter($parts, fn (string $part) => trim($part) !== '')));
 
         $title = trim((string) ($payload['page']['seo']['title'] ?? $payload['page']['title'] ?? ''));
@@ -47,13 +49,39 @@ class PageMarkdown
     /**
      * @param list<string> $parts
      */
-    private function blocks(array $blocks, array &$parts): void
+    private function blocks(array $blocks, array &$parts, ?string $url): void
     {
         foreach ($blocks as $block) {
+            $first = count($parts);
             foreach ($block['widgets'] ?? [] as $instance) {
                 $parts[] = $this->widget($instance);
             }
-            $this->blocks($block['children'] ?? [], $parts);
+            $this->blocks($block['children'] ?? [], $parts, $url);
+
+            $anchor = $block['anchor'] ?? null;
+            if ($url !== null && is_string($anchor) && $anchor !== '') {
+                $this->linkSection($parts, $first, strtok($url, '#') . '#' . rawurlencode($anchor));
+            }
+        }
+    }
+
+    /**
+     * Puts a section's fragment URL under its first heading, or before its
+     * content when it has no heading.
+     *
+     * @param list<string> $parts
+     */
+    private function linkSection(array &$parts, int $first, string $link): void
+    {
+        $line = "<{$link}>";
+        for ($i = $first; $i < count($parts); $i++) {
+            if (preg_match('/^(#{1,6} [^\n]*)(\n|$)/', $parts[$i], $match)) {
+                $parts[$i] = $match[1] . "\n" . $line . substr($parts[$i], strlen($match[1]));
+                return;
+            }
+        }
+        if ($first < count($parts)) {
+            array_splice($parts, $first, 0, [$line]);
         }
     }
 

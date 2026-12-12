@@ -129,6 +129,17 @@ paths:
       responses:
         '200': { description: The part, with the same headers as media files }
         '404': { $ref: '#/components/responses/NotFound' }
+  /media/{id}/scene-preview:
+    get:
+      tags: [delivery]
+      summary: An imported scene drawing shown as a scene (ADR 24), through a signed, expiring URL from the import answer or MediaStorage::scenePreviewUrl
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: outline, in: query, schema: { const: 1 }, description: 'Part of the signature: each layer outlined, numbered and named in a legend' }
+      responses:
+        '200': { description: 'HTML with X-Robots-Tag noindex; <html> gets data-lpb-ready when drawn' }
+        '403': { description: Invalid or expired signature }
+        '404': { description: Not a scene SVG record }
 
   /editor/widgets:
     get:
@@ -258,7 +269,15 @@ paths:
                 expected_version: { type: integer, minimum: 0 }
                 narration: { type: string, maxLength: 280, description: Shown with this change in an open live session (ADR 16) }
       responses:
-        '200': { $ref: '#/components/responses/WorkingTree' }
+        '200':
+          description: 'The working tree, plus warnings when there are any (ADR 25, ADR 28): links to ids the page lacks, widget warnings'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/WorkingTree'
+                  - type: object
+                    properties: { warnings: { $ref: '#/components/schemas/Warnings' } }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -303,6 +322,7 @@ paths:
                   tree_version: { type: integer }
                   changed: { type: array, items: { type: string }, description: Ids of the nodes the operations named, in order }
                   translations: { type: object, additionalProperties: { type: integer }, description: 'translate operations: translations_version by locale' }
+                  warnings: { $ref: '#/components/schemas/Warnings' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -323,8 +343,30 @@ paths:
                 allOf:
                   - $ref: '#/components/schemas/PageDetail'
                   - type: object
-                    properties: { revision_id: { type: string } }
+                    properties: { revision_id: { type: string }, warnings: { $ref: '#/components/schemas/Warnings' } }
         '409': { $ref: '#/components/responses/Conflict' }
+  /editor/pages/{page}/anchors:
+    parameters: [{ $ref: '#/components/parameters/Page' }]
+    get:
+      tags: [editor]
+      summary: The element ids of the working tree, block anchors and anchor widgets, with where each one is (ADR 28)
+      responses:
+        '200':
+          description: Ids in page order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, example: contato }
+                        path: { type: string, example: /blocks/3/anchor }
+                        kind: { enum: [block, widget] }
+        '404': { $ref: '#/components/responses/NotFound' }
   /editor/pages/{page}/unpublish:
     parameters: [{ $ref: '#/components/parameters/Page' }]
     post:
@@ -786,14 +828,17 @@ components:
                         size: { type: integer }
                         meta: { type: object, properties: { width: { type: integer }, height: { type: integer } } }
                         url: { type: string, description: 'media/{media}/{part}/{file} on the database disk, else the disk URL' }
+              preview_url: { type: string, description: 'Signed, expiring URL of the drawing shown as a scene, layers outlined and numbered (ADR 24)' }
+              aspect_note: { type: string, description: "When the aspect is the drawing's size reduced, e.g. 8:5 for 1600:1000 (ADR 25)" }
               scene:
                 type: object
                 description: |
                   A config for the scene widget: aspect (the reduced viewBox ratio when both sides
                   are at most 32, else none) and one layer per part in stacking order, with type
                   image or frames, media {"$media": id, "part": name}, z, alt, one top-left placement
-                  (the whole stage, or the data-lpb-box position) and origin and depth when given.
-                  No keyframes.
+                  (the whole stage, or the data-lpb-box position) and origin and depth when given,
+                  and background_color when the drawing starts with a full-size rect with a
+                  solid fill (ADR 25). No keyframes.
                 example:
                   aspect: '16:9'
                   layers:
@@ -835,6 +880,15 @@ components:
         styles: { type: array, items: { $ref: '#/components/schemas/StyleVariant' } }
         widgets: { type: array, items: { $ref: '#/components/schemas/WidgetInstance' }, description: Rendered before children }
         children: { type: array, items: { $ref: '#/components/schemas/Block' } }
+        anchor: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_-]*$', maxLength: 100, description: 'The element id in-page links point at; unique on the page (ADR 28)' }
+    Warnings:
+      type: array
+      description: Things that save but probably are not what was meant
+      items:
+        type: object
+        properties:
+          path: { type: string, example: /blocks/0/widgets/1/config/link/url }
+          message: { type: string }
     Seo:
       type: object
       properties:

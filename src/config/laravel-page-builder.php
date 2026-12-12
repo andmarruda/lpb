@@ -107,6 +107,12 @@ return [
     | record with one part per layer. Every import is sanitized, so it works
     | without image/svg+xml in 'mimes'. max_bytes is in bytes.
     |
+    | variant_widths: smaller WebP copies of uploaded JPEG, PNG and WebP
+    | images (ADR 27), listed in srcset. Only widths below the original are
+    | made. They are made on the queue (variant_queue, or the default) with
+    | GD or Imagick when loaded; bind ImageVariantGeneratorInterface to use
+    | an image service instead. An empty list turns variants off.
+    |
     */
     'media' => [
         'disk' => env('LPB_MEDIA_DISK', 'public'),
@@ -122,6 +128,9 @@ return [
             'enabled' => env('LPB_SCENE_SVG', true),
             'max_bytes' => (int) env('LPB_SCENE_SVG_MAX_BYTES', 2 * 1024 * 1024),
         ],
+        'variant_widths' => [480, 960, 1440, 1920],
+        'variant_quality' => (int) env('LPB_MEDIA_VARIANT_QUALITY', 80),
+        'variant_queue' => env('LPB_MEDIA_VARIANT_QUEUE'),
     ],
 
     /*

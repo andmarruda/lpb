@@ -17,13 +17,14 @@ class CallToAction extends WidgetDefinition
 
     public function schema(Schema $s): Schema
     {
-        return $s
+        $s
             ->media('image')->label('Background image')
             ->string('title')->translatable()->required()->maxLength(200)->label('Title')
             ->richText('description')->label('Description')
             ->string('button_text')->translatable()->maxLength(120)->label('Button text')
             ->link('link')->translatable()->label('Link')
             ->enum('layout', ['classic', 'cover'])->default('cover')->label('Layout');
+        return ImageLoading::fields($s);
     }
 
     public function example(): array

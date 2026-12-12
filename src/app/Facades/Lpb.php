@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static \Andmarruda\Lpb\Widgets\WidgetRegistry widgets()
  * @method static \Andmarruda\Lpb\Packages\PagePackages packages()
  * @method static \Andmarruda\Lpb\Delivery\PageDeliveryService delivery()
+ * @method static \Andmarruda\Lpb\Media\MediaStorage media()
  * @method static void resolveLocaleUrlUsing(?callable $resolver)
  * @method static void reusableMediaUsing(?callable $filter)
  * @method static \Andmarruda\Lpb\Discovery\Discovery discovery()

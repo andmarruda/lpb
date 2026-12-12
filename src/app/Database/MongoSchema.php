@@ -83,6 +83,7 @@ final class MongoSchema
                     'blocks' => self::listOf([$embeddedId, 'type', 'order', 'widgets', 'children'], [
                         $embeddedId => $string,
                         'type' => ['enum' => BlockType::values()],
+                        'anchor' => ['bsonType' => ['string', 'null']],
                         'order' => $order,
                         'styles' => ['bsonType' => 'array'],
                         'children' => ['bsonType' => 'array'],

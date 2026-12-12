@@ -51,6 +51,15 @@ class Lpb
     }
 
     /**
+     * Media storage: uploads, scene imports and their preview URLs
+     * (Lpb::media()->scenePreviewUrl($id), ADR 24).
+     */
+    public function media(): \Andmarruda\Lpb\Media\MediaStorage
+    {
+        return Container::getInstance()->make(\Andmarruda\Lpb\Media\MediaStorage::class);
+    }
+
+    /**
      * Delivery of published payloads: Lpb::delivery()->find($slug, 'en')
      * (ADR 22), published() and preview().
      *

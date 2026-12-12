@@ -18,11 +18,12 @@ class Image extends WidgetDefinition implements ProvidesMarkdown
 
     public function schema(Schema $s): Schema
     {
-        return $s
+        $s
             ->media('image')->required()->label('Image')
             ->string('alt')->translatable()->maxLength(300)->label('Alternative text')
             ->string('caption')->translatable()->maxLength(500)->label('Caption')
             ->link('link')->translatable()->label('Link');
+        return ImageLoading::fields($s);
     }
 
     public function example(): array

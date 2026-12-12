@@ -20,7 +20,7 @@ class SocialIcons extends WidgetDefinition
         return $s
             ->array('items', fn (Schema $i) => $i->enum('network', ['facebook', 'x', 'instagram', 'linkedin', 'youtube', 'tiktok', 'github', 'whatsapp', 'telegram', 'pinterest', 'reddit', 'email'])->required()->url('url')->required())->required()->label('Networks')
             ->enum('shape', ['rounded', 'square', 'circle'])->default('rounded')->label('Shape')
-            ->integer('size')->min(12)->max(120)->default(32)->label('Size (px)');
+            ->integer('size')->min(12)->max(120)->default(24)->label('Icon size (px)')->help('The tap target is at least 44 px.');
     }
 
     public function example(): array

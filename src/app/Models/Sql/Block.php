@@ -18,6 +18,7 @@ class Block extends Model
         'page_id',
         'parent_id',
         'type',
+        'anchor',
         'order',
         'styles',
     ];

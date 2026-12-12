@@ -1,12 +1,14 @@
 <?php
 namespace Andmarruda\Lpb\Media;
 
+use Andmarruda\Lpb\Contracts\ImageVariantGeneratorInterface;
 use Andmarruda\Lpb\Contracts\MediaContentsRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaPartRepositoryInterface;
 use Andmarruda\Lpb\Contracts\MediaRepositoryInterface;
 use Andmarruda\Lpb\Events\MediaChanged;
 use Andmarruda\Lpb\Exceptions\InvalidValueException;
 use Andmarruda\Lpb\Exceptions\RecordNotFoundException;
+use Andmarruda\Lpb\Media\Variants\NullVariantGenerator;
 use Andmarruda\Lpb\Support\Ulid;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Filesystem\Factory as Filesystems;
@@ -28,11 +30,15 @@ use Throwable;
  * new file; the stored path changes, so URLs (and caches) change too.
  *
  * A record may have named parts (ADR 18), derived files stored next to it
- * and replaced and deleted with it: the layers of an imported scene SVG.
+ * and replaced and deleted with it: the layers of an imported scene SVG,
+ * and the smaller copies of an image (ADR 27), listed in meta.variants.
  */
 class MediaStorage
 {
     public const DATABASE = 'database';
+
+    /** Types that get variants (ADR 27); a GIF may be animated */
+    public const VARIANT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
     public function __construct(
         private MediaRepositoryInterface $media,
@@ -41,6 +47,7 @@ class MediaStorage
         private UrlGenerator $urls,
         private Dispatcher $events,
         private MediaPartRepositoryInterface $parts,
+        private ?ImageVariantGeneratorInterface $variants = null,
     ) {
     }
 
@@ -77,16 +84,19 @@ class MediaStorage
                 $this->media->delete($media['id']);
                 throw $e;
             }
+            $this->queueVariants($media);
             return $media;
         }
 
         $this->writeToDisk($disk, $path, $file);
         try {
-            return $this->media->create($record);
+            $media = $this->media->create($record);
         } catch (Throwable $e) {
             $this->files->disk($disk)->delete($path);
             throw $e;
         }
+        $this->queueVariants($media);
+        return $media;
     }
 
     /**
@@ -111,7 +121,7 @@ class MediaStorage
             $this->writeToDisk($disk, $path, $file);
         }
 
-        $meta = array_merge(array_diff_key((array) ($media['meta'] ?? []), ['width' => true, 'height' => true]), $this->dimensions($file, $mime));
+        $meta = array_merge(array_diff_key((array) ($media['meta'] ?? []), ['width' => true, 'height' => true, 'variants' => true]), $this->dimensions($file, $mime));
         $updated = $this->media->update($id, [
             'path' => $path,
             'filename' => $this->clientName($file),
@@ -123,9 +133,10 @@ class MediaStorage
         if ($disk !== self::DATABASE) {
             $this->files->disk($disk)->delete($media['path']);
         }
-        // Parts derive from the old file
+        // Parts (variants) derive from the old file
         $this->deleteParts($media);
         $this->events->dispatch(new MediaChanged((string) $media['id']));
+        $this->queueVariants($updated);
         return $updated;
     }
 
@@ -145,7 +156,7 @@ class MediaStorage
         $import = SceneSvg::import($this->sceneSvgContents($file));
         $media = $this->storeScene($import, $this->clientName($file), $attributes, $disk);
 
-        return ['media' => $media, 'scene' => SceneSvg::scene($import, $media['id'])];
+        return ['media' => $media, 'scene' => SceneSvg::scene($import, $media['id'])] + SceneSvg::notes($import);
     }
 
     /**
@@ -214,7 +225,8 @@ class MediaStorage
             if ($contents === null || !hash_equals($sha256, hash('sha256', $contents))) {
                 continue;
             }
-            $names = array_column($this->parts->all($candidate['id']), 'name');
+            // Only a scene's parts are content; an image's are its variants
+            $names = $mime === 'image/svg+xml' ? array_column($this->parts->all($candidate['id']), 'name') : [];
             sort($names);
             if ($names === $partNames) {
                 return $candidate;
@@ -337,7 +349,162 @@ class MediaStorage
             $this->deleteFiles($disk, [$media['path'], ...array_column($old, 'path')]);
         }
         $this->events->dispatch(new MediaChanged((string) $media['id']));
-        return ['media' => $updated, 'scene' => SceneSvg::scene($import, $media['id'])];
+        return ['media' => $updated, 'scene' => SceneSvg::scene($import, $media['id'])] + SceneSvg::notes($import);
+    }
+
+    /**
+     * A signed, expiring URL of the page that shows an imported scene drawing
+     * as a scene (ADR 24). With $outline, each layer is outlined, numbered and
+     * named in a legend.
+     */
+    public function scenePreviewUrl(string|int $id, int $seconds = 600, bool $outline = false): string
+    {
+        return \Illuminate\Support\Facades\URL::temporarySignedRoute('lpb.media.scene-preview', now()->addSeconds($seconds), ['id' => $id] + ($outline ? ['outline' => 1] : []));
+    }
+
+    /**
+     * Make the variants of an image again (ADR 27), replacing the ones it
+     * has, and fill in a missing width and height. GenerateMediaVariants
+     * runs it after an upload; lpb:media:variants for existing media.
+     *
+     * @param string|null $path Only when the record's file is still this one
+     * @return array|null The updated record; null when the record is gone, its file changed, or it is not an image that gets variants
+     */
+    public function makeVariants(string|int $id, ?string $path = null): ?array
+    {
+        $media = $this->media->find($id);
+        if ($media === null || ($path !== null && (string) $media['path'] !== $path) || !in_array($media['mime_type'] ?? null, self::VARIANT_TYPES, true)) {
+            return null;
+        }
+        $contents = $this->contents($media);
+        if ($contents === null) {
+            return null;
+        }
+
+        $meta = (array) ($media['meta'] ?? []);
+        if (!isset($meta['width'], $meta['height']) && ($size = @getimagesizefromstring($contents))) {
+            $meta['width'] = $size[0];
+            $meta['height'] = $size[1];
+        }
+        $widths = $this->variantWidths($meta);
+        $made = $widths === [] ? [] : $this->variantGenerator()->generate($contents, (string) $media['mime_type'], $widths);
+
+        $disk = $media['disk'];
+        $base = preg_replace('/\.[^.\/]+$/', '', (string) $media['path']);
+        $rows = [];
+        $entries = [];
+        $written = [];
+        try {
+            foreach ($made as $variant) {
+                $width = (int) ($variant['width'] ?? 0);
+                $type = (string) ($variant['type'] ?? '');
+                if ($width < 1 || $type === '' || isset($entries[$width])) {
+                    continue;
+                }
+                $height = (int) ($variant['height'] ?? 0) ?: (isset($meta['width'], $meta['height']) ? max(1, (int) round($meta['height'] * $width / $meta['width'])) : 0);
+                if (isset($variant['url'])) {
+                    $entries[$width] = ['width' => $width, 'height' => $height, 'type' => $type, 'url' => (string) $variant['url']];
+                    continue;
+                }
+                if (!isset($variant['contents'])) {
+                    continue;
+                }
+                $name = "w{$width}";
+                $variantPath = "{$base}-{$name}." . (MediaType::extension($type) ?? MimeTypes::getDefault()->getExtensions($type)[0] ?? 'bin');
+                if ($disk !== self::DATABASE) {
+                    if (!$this->files->disk($disk)->put($variantPath, $variant['contents'], ['visibility' => 'public'])) {
+                        throw new InvalidValueException("The file could not be written to the '{$disk}' disk.");
+                    }
+                    $written[] = $variantPath;
+                }
+                $rows[] = [
+                    'name' => $name,
+                    'path' => $variantPath,
+                    'mime_type' => $type,
+                    'size' => strlen($variant['contents']),
+                    'meta' => ['width' => $width, 'height' => $height],
+                    'contents' => $disk === self::DATABASE ? $variant['contents'] : null,
+                ];
+                $entries[$width] = ['width' => $width, 'height' => $height, 'type' => $type, 'part' => $name, 'path' => $variantPath];
+            }
+
+            $old = $this->parts->all($media['id']);
+            $this->parts->replace($media['id'], $rows);
+        } catch (Throwable $e) {
+            if ($written !== []) {
+                $this->deleteFiles($disk, $written);
+            }
+            throw $e;
+        }
+        if ($disk !== self::DATABASE) {
+            $this->deleteFiles($disk, array_values(array_diff(array_column($old, 'path'), $written)));
+        }
+
+        ksort($entries);
+        $meta['variants'] = array_values($entries);
+        if ($meta['variants'] === []) {
+            unset($meta['variants']);
+        }
+        $updated = $this->media->update($media['id'], ['meta' => $meta]);
+        $this->events->dispatch(new MediaChanged((string) $media['id']));
+        return $updated;
+    }
+
+    /**
+     * Whether an image gets variants: a JPEG, PNG or WebP, with widths
+     * configured below its own and a generator that makes them.
+     */
+    public function wantsVariants(array $media): bool
+    {
+        return in_array($media['mime_type'] ?? null, self::VARIANT_TYPES, true)
+            && $this->variantWidths((array) ($media['meta'] ?? [])) !== []
+            && !$this->variantGenerator() instanceof NullVariantGenerator;
+    }
+
+    /**
+     * The variants of a record as renderers use them: width, height, type
+     * and URL, narrowest first.
+     *
+     * @return list<array{width: int, height: int, type: string, url: string}>
+     */
+    public function variantUrls(array $media): array
+    {
+        $variants = [];
+        foreach ((array) ($media['meta']['variants'] ?? []) as $variant) {
+            if (!is_array($variant) || !isset($variant['width'], $variant['type'])) {
+                continue;
+            }
+            $url = $variant['url'] ?? (isset($variant['part'], $variant['path']) ? $this->partUrl($media, ['name' => $variant['part'], 'path' => $variant['path']]) : null);
+            if (is_string($url) && $url !== '') {
+                $variants[] = ['width' => (int) $variant['width'], 'height' => (int) ($variant['height'] ?? 0), 'type' => (string) $variant['type'], 'url' => $url];
+            }
+        }
+        return $variants;
+    }
+
+    private function queueVariants(array $media): void
+    {
+        if ($this->wantsVariants($media)) {
+            GenerateMediaVariants::dispatch($media['id'], (string) $media['path']);
+        }
+    }
+
+    /**
+     * Configured widths below the image's own (all of them when unknown).
+     *
+     * @return int[]
+     */
+    private function variantWidths(array $meta): array
+    {
+        $own = (int) ($meta['width'] ?? 0);
+        $widths = array_unique(array_filter(array_map('intval', (array) config('laravel-page-builder.media.variant_widths', [])), fn (int $width) => $width > 0 && ($own === 0 || $width < $own)));
+        sort($widths);
+        return array_values($widths);
+    }
+
+    private function variantGenerator(): ImageVariantGeneratorInterface
+    {
+        return $this->variants ??= app(ImageVariantGeneratorInterface::class);
     }
 
     /**
@@ -417,7 +584,7 @@ class MediaStorage
                 throw new InvalidValueException('Media meta must be an object.');
             }
             // Dimensions describe the stored file and stay as measured
-            $changes['meta'] = array_merge((array) ($media['meta'] ?? []), array_diff_key($data['meta'], ['width' => true, 'height' => true]));
+            $changes['meta'] = array_merge((array) ($media['meta'] ?? []), array_diff_key($data['meta'], ['width' => true, 'height' => true, 'variants' => true]));
         }
         if (array_key_exists('collection', $data)) {
             $changes['collection'] = $data['collection'];

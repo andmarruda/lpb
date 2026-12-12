@@ -274,4 +274,117 @@ trait MediaStorageScenario
         app(PublishingServiceInterface::class)->publish($page['id']);
         return 'media';
     }
+
+    /**
+     * A generator that makes a small fake file per width, and remembers the widths asked for.
+     */
+    private function fakeVariants(): object
+    {
+        $fake = new class implements \Andmarruda\Lpb\Contracts\ImageVariantGeneratorInterface {
+            public array $asked = [];
+
+            public function generate(string $contents, string $mime, array $widths): array
+            {
+                $this->asked[] = $widths;
+                return array_map(fn (int $width) => ['width' => $width, 'height' => intdiv($width, 2), 'type' => 'image/webp', 'contents' => "webp-{$width}"], $widths);
+            }
+        };
+        app()->instance(\Andmarruda\Lpb\Contracts\ImageVariantGeneratorInterface::class, $fake);
+        return $fake;
+    }
+
+    /** A 1000x500 PNG, from a 2x1 one with its size rewritten (only the header is read). */
+    private function widePng(): UploadedFile
+    {
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADwMBAP2jx2kAAAAASUVORK5CYII=');
+        $png = substr_replace($png, pack('NN', 1000, 500), 16, 8);
+        return UploadedFile::fake()->createWithContent('wide.png', $png);
+    }
+
+    /**
+     * Test an upload makes variants below the original's width, delivery lists their URLs, and replace and delete remove them (ADR 27)
+     */
+    public function test_image_variants(): void
+    {
+        Storage::fake('public');
+        config(['laravel-page-builder.media.disk' => 'public', 'laravel-page-builder.media.variant_widths' => [480, 960, 1440]]);
+        $fake = $this->fakeVariants();
+
+        $media = $this->storage()->upload($this->widePng());
+        $this->assertSame([[480, 960]], $fake->asked);
+
+        $record = app(MediaRepositoryInterface::class)->find($media['id']);
+        $base = substr($media['path'], 0, -4);
+        $this->assertEquals([
+            ['width' => 480, 'height' => 240, 'type' => 'image/webp', 'part' => 'w480', 'path' => "{$base}-w480.webp"],
+            ['width' => 960, 'height' => 480, 'type' => 'image/webp', 'part' => 'w960', 'path' => "{$base}-w960.webp"],
+        ], $record['meta']['variants']);
+        Storage::disk('public')->assertExists("{$base}-w480.webp");
+        $this->assertSame([['width' => 480, 'height' => 240, 'type' => 'image/webp', 'url' => Storage::disk('public')->url("{$base}-w480.webp")]], array_slice($this->storage()->variantUrls($record), 0, 1));
+
+        // Delivery: variants with URLs, no paths
+        $this->publishedPageWithImage($media['id']);
+        $image = app(PageDeliveryService::class)->published('media')['blocks'][0]['widgets'][0]['config']['image'];
+        $this->assertSame([480, 960], array_column($image['meta']['variants'], 'width'));
+        $this->assertArrayNotHasKey('path', $image['meta']['variants'][0]);
+
+        // Editors cannot set them
+        $this->storage()->updateDetails($media['id'], ['meta' => ['alt' => 'Wide', 'variants' => []]]);
+        $this->assertCount(2, app(MediaRepositoryInterface::class)->find($media['id'])['meta']['variants']);
+
+        // A replaced file gets its own; the old ones are deleted
+        $this->storage()->replace($media['id'], $this->widePng());
+        Storage::disk('public')->assertMissing("{$base}-w480.webp");
+        $replaced = app(MediaRepositoryInterface::class)->find($media['id']);
+        $this->assertSame([480, 960], array_column($replaced['meta']['variants'], 'width'));
+        Storage::disk('public')->assertExists($replaced['meta']['variants'][0]['path']);
+
+        $this->storage()->delete($media['id']);
+        Storage::disk('public')->assertMissing($replaced['meta']['variants'][0]['path']);
+
+        // Small images and GIFs get none
+        $this->storage()->upload($this->png());
+        $this->storage()->upload($this->gif());
+        $this->assertCount(2, $fake->asked);
+    }
+
+    /**
+     * Test variants on the database disk are served by the part route (ADR 27)
+     */
+    public function test_image_variants_on_the_database_disk(): void
+    {
+        config(['laravel-page-builder.media.disk' => 'database', 'laravel-page-builder.media.variant_widths' => [480]]);
+        $this->fakeVariants();
+
+        $media = $this->storage()->upload($this->widePng());
+        $record = app(MediaRepositoryInterface::class)->find($media['id']);
+        $url = $this->storage()->variantUrls($record)[0]['url'];
+        $this->assertSame('webp-480', $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/webp')->getContent());
+    }
+
+    /**
+     * Test the backfill command makes variants for images without them and fills in missing sizes (ADR 27)
+     */
+    public function test_media_variants_command(): void
+    {
+        Storage::fake('public');
+        config(['laravel-page-builder.media.disk' => 'public', 'laravel-page-builder.media.variant_widths' => []]);
+        $fake = $this->fakeVariants();
+        $media = $this->storage()->upload($this->widePng());
+        $this->assertArrayNotHasKey('variants', $media['meta']);
+
+        // A record stored before sizes were recorded
+        $repository = app(MediaRepositoryInterface::class);
+        $repository->update($media['id'], ['meta' => ['alt' => 'Wide']]);
+
+        config(['laravel-page-builder.media.variant_widths' => [480]]);
+        $this->artisan('lpb:media:variants')->expectsOutputToContain('Updated 1 image(s), skipped 0')->assertSuccessful();
+        $record = $repository->find($media['id']);
+        $this->assertSame([1000, 500, 'Wide'], [$record['meta']['width'], $record['meta']['height'], $record['meta']['alt']]);
+        $this->assertSame([480], array_column($record['meta']['variants'], 'width'));
+
+        $this->artisan('lpb:media:variants')->expectsOutputToContain('Updated 0 image(s), skipped 1')->assertSuccessful();
+        $this->artisan('lpb:media:variants', ['--force' => true])->expectsOutputToContain('Updated 1 image(s)')->assertSuccessful();
+        $this->assertCount(2, $fake->asked);
+    }
 }

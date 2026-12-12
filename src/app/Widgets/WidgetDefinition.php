@@ -69,6 +69,30 @@ abstract class WidgetDefinition
     }
 
     /**
+     * Problems that do not stop a save: they are returned with it, in the
+     * response's warnings (ADR 25). Runs on a valid config.
+     *
+     * @param array $config A config valid against schema() and validate()
+     * @return array<int, array{path: string, message: string}> Paths relative to the config
+     */
+    public function warnings(array $config): array
+    {
+        return [];
+    }
+
+    /**
+     * The CSS custom properties the widget reads, with what each one colors
+     * or sizes (ADR 26). A node's styles may set them. Built-in widgets list
+     * theirs in Library\Variables; a host widget overrides this.
+     *
+     * @return array<int, array{name: string, label: string}>
+     */
+    public function variables(): array
+    {
+        return Library\Variables::for($this->name);
+    }
+
+    /**
      * Media references the schema does not mark, e.g. inside free content.
      * Fields built with Schema::media() (or marked "x-lpb-media": true in a
      * raw schema) need nothing here. Page package export (ADR 21) fails on

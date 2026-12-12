@@ -31,7 +31,9 @@ final class Placement
             ->string('offset_x')->maxLength(12)->pattern(self::LENGTH)->default('0')->label('Offset X')
             ->string('offset_y')->maxLength(12)->pattern(self::LENGTH)->default('0')->label('Offset Y')
             ->string('width')->maxLength(12)->pattern(self::LENGTH)->default('80%')->label('Width')
-            ->enum('fit', ['contain', 'cover'])->default('contain')->label('Fit');
+            ->enum('fit', ['contain', 'cover'])->default('contain')->label('Fit')
+            ->number('focus_x')->min(0)->max(100)->label('Focus X (%)')->help('With cover: the point of the image kept in frame, from the left (ADR 25). Unset: the anchor decides.')
+            ->number('focus_y')->min(0)->max(100)->label('Focus Y (%)')->help('With cover: the point kept in frame, from the top.');
     }
 
     /**

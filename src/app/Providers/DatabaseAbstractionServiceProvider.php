@@ -6,6 +6,7 @@ use Andmarruda\Lpb\Console\DesignBumpCommand;
 use Andmarruda\Lpb\Console\InstallMongoCommand;
 use Andmarruda\Lpb\Console\LivePruneCommand;
 use Andmarruda\Lpb\Console\MakeWidgetCommand;
+use Andmarruda\Lpb\Console\MediaVariantsCommand;
 use Andmarruda\Lpb\Console\PageExportCommand;
 use Andmarruda\Lpb\Console\PageImportCommand;
 use Andmarruda\Lpb\Console\TypesCommand;
@@ -107,6 +108,15 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
         if (!$this->app->bound(ShareImageCapturerInterface::class) && ($capture = config('laravel-page-builder.share_image.capture_url'))) {
             $this->app->singleton(ShareImageCapturerInterface::class, fn ($app) => new HttpShareImageCapturer($app->make(HttpClient::class), (string) $capture));
         }
+        // Image variants (ADR 27)
+        $this->app->singletonIf(\Andmarruda\Lpb\Contracts\ImageVariantGeneratorInterface::class, function () {
+            $quality = max(1, min(100, (int) config('laravel-page-builder.media.variant_quality', 80)));
+            return match (true) {
+                \Andmarruda\Lpb\Media\Variants\GdVariantGenerator::available() => new \Andmarruda\Lpb\Media\Variants\GdVariantGenerator($quality),
+                \Andmarruda\Lpb\Media\Variants\ImagickVariantGenerator::available() => new \Andmarruda\Lpb\Media\Variants\ImagickVariantGenerator($quality),
+                default => new \Andmarruda\Lpb\Media\Variants\NullVariantGenerator(),
+            };
+        });
         $this->app->singletonIf(PrerendererInterface::class, function ($app) {
             $url = config('laravel-page-builder.prerender.url');
             return $url
@@ -171,6 +181,7 @@ class DatabaseAbstractionServiceProvider extends ServiceProvider
                 InstallMongoCommand::class,
                 LivePruneCommand::class,
                 MakeWidgetCommand::class,
+                MediaVariantsCommand::class,
                 PageExportCommand::class,
                 PageImportCommand::class,
                 TypesCommand::class,

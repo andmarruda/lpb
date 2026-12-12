@@ -67,4 +67,21 @@ class FlatTreeTest extends TestCase
         $this->assertSame(['O'], array_column($tree, 'id'));
         $this->assertSame(0, FlatTree::depth([]));
     }
+
+    /**
+     * Test a block's anchor survives nesting and flattening, and an empty one is left out (ADR 28)
+     */
+    public function test_anchor(): void
+    {
+        $flat = $this->flat();
+        $flat[2]['anchor'] = 'prices';
+        $flat[0]['anchor'] = '';
+
+        $tree = FlatTree::nest($flat);
+        $this->assertSame('prices', $tree[0]['children'][0]['anchor']);
+        $this->assertArrayNotHasKey('anchor', $tree[1]);
+        $this->assertArrayNotHasKey('anchor', $tree[0]);
+
+        $this->assertSame([null, 'prices', null], array_column(FlatTree::flatten($tree), 'anchor'));
+    }
 }

@@ -56,7 +56,7 @@ class SceneTest extends TestCase
     {
         $this->assertSame([], $this->errors(['layers' => [$this->layer()]]));
         $this->assertSame(['/config/layers'], $this->paths(['layers' => []]));
-        $this->assertSame(['/config/layers'], $this->paths(['layers' => array_fill(0, 21, $this->layer())]));
+        $this->assertSame(['/config/layers'], $this->paths(['layers' => array_fill(0, 25, $this->layer())]));
         $this->assertSame(['/config'], $this->paths([]));
         $this->assertSame([], $this->errors(['layers' => [$this->layer()], 'trigger' => 'loop', 'duration' => 2000]));
         $this->assertSame(['/config/trigger'], $this->paths(['layers' => [$this->layer()], 'trigger' => 'hover']));
@@ -105,7 +105,7 @@ class SceneTest extends TestCase
         $this->assertSame(['/config/layers/0/keyframes/0/opacity'], $this->paths(['layers' => [$this->layer(['keyframes' => [['at' => 0, 'opacity' => 2]]])]]));
         $this->assertSame(['/config/layers/0/keyframes/0/easing'], $this->paths(['layers' => [$this->layer(['keyframes' => [['at' => 0, 'easing' => 'bounce']]])]]));
         $this->assertSame(['/config/layers/0/keyframes/0'], $this->paths(['layers' => [$this->layer(['keyframes' => [['at' => 0, 'color' => 'red']]])]]));
-        $this->assertSame(['/config/layers/0/keyframes'], $this->paths(['layers' => [$this->layer(['keyframes' => array_map(fn ($i) => ['at' => $i / 20], range(0, 12))])]]));
+        $this->assertSame(['/config/layers/0/keyframes'], $this->paths(['layers' => [$this->layer(['keyframes' => array_map(fn ($i) => ['at' => $i / 20], range(0, 16))])]]));
     }
 
     /**
@@ -153,7 +153,7 @@ class SceneTest extends TestCase
         $with = fn (array $loops) => ['layers' => [$this->layer(['loops' => $loops])]];
 
         $this->assertSame([], $this->errors($with([$loop, ['duration' => 100], ['duration' => 30000]])));
-        $this->assertSame(['/config/layers/0/loops'], $this->paths($with(array_fill(0, 4, $loop))));
+        $this->assertSame(['/config/layers/0/loops'], $this->paths($with(array_fill(0, 5, $loop))));
         $this->assertSame(['/config/layers/0/loops/0'], $this->paths($with([['mode' => 'loop']])));
         $this->assertSame(['/config/layers/0/loops/0/duration'], $this->paths($with([['duration' => 50]])));
         $this->assertSame(['/config/layers/0/loops/0/mode'], $this->paths($with([['duration' => 500, 'mode' => 'once']])));
@@ -201,7 +201,7 @@ class SceneTest extends TestCase
         $this->assertSame(['/config/camera/0/zoom'], $this->paths($with(['camera' => [['at' => 0, 'zoom' => 0.4]]])));
         $this->assertSame(['/config/camera/0'], $this->paths($with(['camera' => [['zoom' => 1]]])));
         $this->assertSame(['/config/camera/0/easing'], $this->paths($with(['camera' => [['at' => 0, 'easing' => 'cubic-bezier(.5, 4, .5, 1)']]])));
-        $this->assertSame(['/config/camera'], $this->paths($with(['camera' => array_map(fn ($i) => ['at' => $i / 20], range(0, 12))])));
+        $this->assertSame(['/config/camera'], $this->paths($with(['camera' => array_map(fn ($i) => ['at' => $i / 20], range(0, 16))])));
     }
 
     /**
@@ -236,5 +236,42 @@ class SceneTest extends TestCase
 
         $this->assertStringContainsString('export interface SceneConfig {', $types);
         $this->assertStringContainsString('type?: "image" | "frames" | "lottie" | "model";', $types);
+    }
+
+    /**
+     * Test stage_align, camera_bounds, placement focus and per-breakpoint caption positions (ADR 25)
+     */
+    public function test_authoring_settings(): void
+    {
+        $base = ['layers' => [$this->layer(['placements' => [['width' => '100%', 'fit' => 'cover', 'focus_x' => 20, 'focus_y' => 80]]])]];
+        $this->assertSame([], $this->errors($base + ['stage_align' => 'center', 'camera_bounds' => 'free']));
+        $this->assertSame(['/config/stage_align'], $this->paths($base + ['stage_align' => 'middle']));
+        $this->assertSame(['/config/camera_bounds'], $this->paths($base + ['camera_bounds' => 'none']));
+        $this->assertSame(['/config/layers/0/placements/0/focus_x'], $this->paths(['layers' => [$this->layer(['placements' => [['focus_x' => 120]]])]]));
+
+        $caption = ['text' => '<p>Hi</p>', 'position' => 'bottom', 'positions' => [['breakpoint' => 'mobile', 'position' => 'top']]];
+        $this->assertSame([], $this->errors($base + ['captions' => [$caption]]));
+        $this->assertSame(['/config/captions/0/positions/0/position'], $this->paths($base + ['captions' => [['positions' => [['breakpoint' => 'mobile', 'position' => 'middle']]] + $caption]]));
+        $this->assertNotSame([], $this->paths($base + ['captions' => [['positions' => [['breakpoint' => 'watch', 'position' => 'top']]] + $caption]]));
+    }
+
+    /**
+     * Test the camera warns when it would show the band around the stage, unless camera_bounds is free (ADR 25)
+     */
+    public function test_camera_warnings(): void
+    {
+        $scene = new Scene(['desktop', 'tablet', 'mobile']);
+
+        // At zoom 2 the view may move 25% each way
+        $this->assertSame([], $scene->warnings(['camera' => [['at' => 0, 'zoom' => 2], ['at' => 1, 'x' => 25, 'y' => -25]]]));
+
+        $warnings = $scene->warnings(['camera' => [['at' => 0, 'zoom' => 2], ['at' => 1, 'x' => 40]]]);
+        $this->assertCount(1, $warnings);
+        $this->assertSame('/camera/1', $warnings[0]['path']);
+        $this->assertStringContainsString('15% past the stage\'s right edge', $warnings[0]['message']);
+        $this->assertStringContainsString('camera_bounds to free', $warnings[0]['message']);
+
+        $this->assertStringContainsString('zoom below 1', $scene->warnings(['camera' => [['at' => 0, 'zoom' => 0.8]]])[0]['message']);
+        $this->assertSame([], $scene->warnings(['camera_bounds' => 'free', 'camera' => [['at' => 0, 'x' => 40]]]));
     }
 }

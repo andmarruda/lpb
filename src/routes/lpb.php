@@ -11,6 +11,7 @@ use Andmarruda\Lpb\Http\Controllers\LiveController;
 use Andmarruda\Lpb\Http\Controllers\MediaFileController;
 use Andmarruda\Lpb\Http\Controllers\DiscoveryController;
 use Andmarruda\Lpb\Http\Controllers\PageViewController;
+use Andmarruda\Lpb\Http\Controllers\ScenePreviewController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -26,8 +27,9 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::get('preview/{token}', [DeliveryController::class, 'preview'])->middleware('signed')->name('preview');
         // Signed too: the controller checks the signature ignoring the ?after= cursor
         Route::get('live/{token}', [LiveController::class, 'show'])->name('live');
+        Route::get('media/{id}/scene-preview', ScenePreviewController::class)->middleware('signed')->name('media.scene-preview');
         Route::get('media/{media}/{file}', MediaFileController::class)->where('file', '[a-z0-9]+\\.[a-z0-9]+')->name('media.file');
-        Route::get('media/{media}/{part}/{file}', [MediaFileController::class, 'part'])->where(['part' => '[a-z0-9-]{1,40}', 'file' => '[a-z0-9]+\\.[a-z0-9]+'])->name('media.part');
+        Route::get('media/{media}/{part}/{file}', [MediaFileController::class, 'part'])->where(['part' => '[a-z0-9-]{1,40}', 'file' => '[a-z0-9-]+\\.[a-z0-9]+'])->name('media.part');
     });
 
     // Editor (protected by middleware and the lpb.edit / lpb.publish Gates)
@@ -42,6 +44,7 @@ Route::prefix(config('laravel-page-builder.routes.prefix', 'lpb/api'))->name('lp
         Route::delete('pages/{page}', [PageController::class, 'destroy'])->name('pages.destroy');
         Route::put('pages/{page}/tree', [PageController::class, 'saveTree'])->name('pages.tree');
         Route::patch('pages/{page}/tree', [PageController::class, 'patchTree'])->name('pages.tree.patch');
+        Route::get('pages/{page}/anchors', [PageController::class, 'anchors'])->name('pages.anchors');
         Route::post('pages/{page}/publish', [PageController::class, 'publish'])->name('pages.publish');
         Route::post('pages/{page}/unpublish', [PageController::class, 'unpublish'])->name('pages.unpublish');
         Route::post('pages/{page}/archive', [PageController::class, 'archive'])->name('pages.archive');

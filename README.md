@@ -239,6 +239,32 @@ cached payloads pick up the new URL. Database-stored files are served with
 `nosniff` and a sandboxing Content-Security-Policy; keep them below ~12 MB on
 MongoDB (16 MB document limit).
 
+**Responsive variants** (ADR 27). After an upload, a queued job
+(`GenerateMediaVariants`) makes smaller WebP copies of JPEG, PNG and WebP
+images at `media.variant_widths` (480, 960, 1440, 1920 by default; only
+widths below the original). They are stored next to the original, replaced
+and deleted with it, and delivered as `meta.variants`
+(`[{width, height, type, url}]`), which renderers write as `srcset` with a
+`sizes` taken from the layout. Image widgets have a `priority`
+(`auto`/`high`/`low`) and an optional `sizes` override. Three ways to get
+variants:
+
+- GD or Imagick with WebP is loaded: lpb uses it on its own.
+- An image service that resizes on request (imgproxy, Cloudflare Images):
+  bind `ImageVariantGeneratorInterface` and return `url` instead of
+  `contents`; nothing is stored.
+- Neither: `NullVariantGenerator`; images keep working, without `srcset`.
+
+`php artisan lpb:media:variants` makes them for existing images (and fills
+in a missing width and height); `--force` makes them again. An empty
+`variant_widths` turns them off; `LPB_MEDIA_VARIANT_QUEUE` picks the queue.
+
+**Scene drawing previews** (ADR 24). The scene SVG import answers with a
+`preview_url`: a signed, expiring page that shows the drawing as a scene,
+each layer outlined, numbered and named. In PHP:
+`Lpb::media()->scenePreviewUrl($id, seconds: 600, outline: true)`. A
+headless browser can take its picture once `<html>` has `data-lpb-ready`.
+
 ## The page tree
 
 ```json
@@ -266,6 +292,15 @@ MongoDB (16 MB document limit).
   properties; values may be `{"$var": "token"}`.
 - Trees are limited to `limits.max_depth` levels (10) and `limits.max_nodes`
   nodes (1000).
+- A block may have an `anchor`, the element id in-page links point at
+  (`#contato`). Ids (block anchors and anchor widgets) must be unique on a
+  page. Saves, patches and publishes answer with `warnings` when a link
+  points at an id the page lacks, or a widget reports one (a scene camera
+  past the stage, for instance); `GET editor/pages/{page}/anchors` lists the
+  ids. The page's markdown gives each anchored section its fragment URL.
+- `GET editor/widgets` lists each widget's `variables`: the CSS custom
+  properties it reads (`--lpb-color-primary`, `--lpb-link-color`, …), which a
+  node's styles may set to recolor one widget.
 
 ```php
 use Andmarruda\Lpb\Contracts\PageRepositoryInterface;

@@ -77,6 +77,7 @@ final class EmbeddedBlocks
             'page_id' => $pageId,
             'parent_id' => $block['parent_id'] ?? null,
             'type' => $block['type'],
+            'anchor' => $block['anchor'] ?? null,
             'order' => $block['order'] ?? 0,
             'styles' => $block['styles'] ?? [],
             'widget_instances' => array_map(

@@ -241,4 +241,34 @@ trait SceneSvgScenario
         $this->importScene();
         $this->assertCount(1, app(MediaRepositoryInterface::class)->all());
     }
+
+    /**
+     * Test the import answer links a signed preview of the drawing as a scene, outlined and numbered (ADR 24)
+     */
+    public function test_scene_preview(): void
+    {
+        Storage::fake('public');
+        $this->sceneEditor();
+
+        $response = $this->importScene();
+        $this->assertSame("16:9 is the same ratio as the drawing's 1600:900, written reduced.", $response['aspect_note']);
+        $this->assertSame('#e0f2fe', $response['scene']['background_color']);
+        $this->assertStringContainsString('/scene-preview', $response['preview_url']);
+        $this->assertStringContainsString('signature=', $response['preview_url']);
+
+        $page = $this->get($response['preview_url'])->assertOk()->assertHeader('X-Robots-Tag', 'noindex, nofollow')->getContent();
+        $this->assertStringContainsString('<ol class="lpb-scene-preview__legend"', $page);
+        $this->assertStringContainsString('A tree', $page);
+        $this->assertStringContainsString('noindex', $page);
+
+        $plain = app(\Andmarruda\Lpb\Media\MediaStorage::class)->scenePreviewUrl($response['media']['id']);
+        $this->assertStringNotContainsString('<ol class="lpb-scene-preview__legend"', $this->get($plain)->assertOk()->getContent());
+
+        // Changing a signed parameter, or leaving out the signature, is refused
+        $this->get(str_replace('outline=1', 'outline=0', $response['preview_url']))->assertForbidden();
+        $this->get(strtok($response['preview_url'], '?'))->assertForbidden();
+
+        $photo = app(\Andmarruda\Lpb\Media\MediaStorage::class)->upload(UploadedFile::fake()->createWithContent('p.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADwMBAP2jx2kAAAAASUVORK5CYII=')));
+        $this->get(app(\Andmarruda\Lpb\Media\MediaStorage::class)->scenePreviewUrl($photo['id']))->assertNotFound();
+    }
 }

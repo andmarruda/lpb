@@ -61,6 +61,7 @@ final class FlatTree
                 'id' => (string) $block['id'],
                 'parent_id' => $parentId,
                 'type' => $block['type'],
+                'anchor' => $block['anchor'] ?? null,
                 'order' => $block['order'] ?? $position,
                 'styles' => $block['styles'] ?? [],
                 'widget_instances' => $widgets,
@@ -142,6 +143,12 @@ final class FlatTree
             $node = [
                 'id' => $id,
                 'type' => $block['type'],
+            ];
+            // Only blocks that have one carry an anchor (ADR 28)
+            if (($block['anchor'] ?? null) !== null && $block['anchor'] !== '') {
+                $node['anchor'] = (string) $block['anchor'];
+            }
+            $node += [
                 'styles' => $block['styles'] ?? [],
                 'widgets' => $widgets,
                 // Guard against a node listed as its own parent

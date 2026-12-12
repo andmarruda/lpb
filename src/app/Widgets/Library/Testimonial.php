@@ -17,12 +17,13 @@ class Testimonial extends WidgetDefinition
 
     public function schema(Schema $s): Schema
     {
-        return $s
+        $s
             ->richText('content')->required()->label('Content')
             ->string('name')->translatable(false)->maxLength(120)->label('Name')
             ->string('role')->translatable()->maxLength(120)->label('Title')
             ->media('image')->label('Photo')
             ->number('rating')->min(0)->max(5)->label('Rating');
+        return ImageLoading::fields($s);
     }
 
     public function example(): array

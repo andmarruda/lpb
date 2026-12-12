@@ -6,6 +6,40 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Fixes and additions from AproveitaJá's builder report (ADRs 24–28).
+
+### Added
+- Previews (ADR 24): a signed scene drawing preview route
+  (`media/{id}/scene-preview`, `Lpb::media()->scenePreviewUrl()`, with
+  `outline`), and `preview_url` in the scene SVG import answer. `Lpb::media()`.
+- Scene authoring (ADR 25): `camera_bounds` (`stage`/`free`) with a save
+  warning when the camera would show the band around the stage;
+  `stage_align`; caption `positions` per breakpoint (a list of
+  `{breakpoint, position}`); placement `focus_x`/`focus_y`. The SVG import
+  reports parse errors with line, column and a hint, accepts
+  `data-lpb-origin` in percent, suggests `background_color` from a
+  full-size background rect and answers an `aspect_note`.
+- Widgets (ADR 26): `offer_price` and `offer_currency` on price tables and
+  price list items; installment prices ("12x R$ 99", "/mês") no longer
+  become an offer price. Widget definitions list their CSS `variables`
+  (`WidgetDefinition::variables()`, in `describe()`).
+- Images (ADR 27): `priority` and `sizes` on image widgets;
+  `ImageVariantGeneratorInterface` with GD, Imagick and null generators;
+  `GenerateMediaVariants`; `meta.variants` in delivery;
+  `lpb:media:variants`; config `media.variant_widths`, `variant_quality`,
+  `variant_queue`.
+- Anchors (ADR 28): block `anchor` (new migration
+  `2026_12_12_100000_lpb_block_anchors`; MongoDB needs `lpb:install-mongo`
+  again for the validator), unique ids per page, `warnings` on save, patch and
+  publish for in-page links to missing ids, `GET editor/pages/{page}/anchors`,
+  fragment URLs in `.md` and `llms-full.txt`. `WidgetDefinition::warnings()`.
+
+### Changed
+- Scene limits: 24 layers, 16 keyframes, 4 loops, 16 camera keyframes
+  (from 20, 12, 3 and 12). The SVG import accepts 24 groups.
+- Social icons `size` is the icon size, default 24 (was 32).
+- The media part route accepts hyphens in file names.
+
 ## [0.1.1-beta.8] — 2026-12-10
 
 ### Added

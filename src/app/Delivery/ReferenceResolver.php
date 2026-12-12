@@ -10,7 +10,8 @@ use Throwable;
  * Resolves references in widget configs for delivery payloads (ADR 10).
  *
  * {"$media": id} becomes {id, url, mime_type, meta}, or null when the media
- * record is gone. {"$media": id, "part": name} (ADR 18) becomes the part's
+ * record is gone; meta.variants lists an image's smaller copies with their
+ * URLs (ADR 27). {"$media": id, "part": name} (ADR 18) becomes the part's
  * URL and type with the record's meta (alt, ...) and the part's width and
  * height, plus "part", or null when either is gone. {"$var": "token"} is
  * left for renderers, which emit var(--lpb-token).
@@ -110,11 +111,18 @@ class ReferenceResolver
 
         $record = $this->record($id);
 
-        return $this->media[$key] = $record === null ? null : [
+        if ($record === null) {
+            return $this->media[$key] = null;
+        }
+        $meta = (array) ($record['meta'] ?? []);
+        // Variants as renderers use them (ADR 27): width, height, type, url
+        unset($meta['variants']);
+        $variants = $this->storage->variantUrls($record);
+        return $this->media[$key] = [
             'id' => $record['id'],
             'url' => $this->storage->url($record),
             'mime_type' => $record['mime_type'],
-            'meta' => $record['meta'] ?? [],
+            'meta' => $variants === [] ? $meta : $meta + ['variants' => $variants],
         ];
     }
 

@@ -142,10 +142,10 @@ class SceneSvgTest extends TestCase
         $this->rejects('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "boom">]>' . self::svg('<g id="a"><text>&x;</text></g>'), 'DOCTYPE');
         $this->rejects('<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' . self::svg('<g id="a"/>'), 'DOCTYPE');
         $this->rejects('<!ENTITY x SYSTEM "file:///etc/passwd">' . self::svg('<g id="a"/>'), 'DOCTYPE');
-        $this->rejects(self::svg('<g id="a"><text>&xxe;</text></g>'), 'well-formed');
-        $this->rejects('<html><body/></html>', 'well-formed');
-        $this->rejects('<svg viewBox="0 0 1 1"><g id="a"/></svg>', 'well-formed');
-        $this->rejects('not xml', 'well-formed');
+        $this->rejects(self::svg('<g id="a"><text>&xxe;</text></g>'), 'not well formed at line 1');
+        $this->rejects('<html><body/></html>', 'root element must be <svg>');
+        $this->rejects('<svg viewBox="0 0 1 1"><g id="a"/></svg>', 'root element must be <svg> in the SVG namespace');
+        $this->rejects('not xml', 'not well formed');
     }
 
     /**
@@ -156,10 +156,10 @@ class SceneSvgTest extends TestCase
         $this->rejects(self::svg('<g id="a">' . str_repeat('<rect/>', SceneSvg::MAX_ELEMENTS) . '</g>'), 'more than 20000 elements');
         $this->rejects(self::svg('<g id="a">' . str_repeat('<g>', 70) . str_repeat('</g>', 70) . '</g>'), 'deeper than 64');
 
-        $groups = implode('', array_map(fn ($i) => "<g id=\"g{$i}\"><rect/></g>", range(1, 21)));
-        $this->rejects(self::svg($groups), 'remove or merge these groups: g21.');
-        $this->rejects(self::svg('<rect/>' . $groups), 'g20, g21.');
-        $this->assertCount(20, SceneSvg::import(self::svg(implode('', array_map(fn ($i) => "<g id=\"g{$i}\"/>", range(1, 20)))))['parts']);
+        $groups = implode('', array_map(fn ($i) => "<g id=\"g{$i}\"><rect/></g>", range(1, 25)));
+        $this->rejects(self::svg($groups), 'at most 24 layers; remove or merge these groups: g25.');
+        $this->rejects(self::svg('<rect/>' . $groups), 'g24, g25.');
+        $this->assertCount(24, SceneSvg::import(self::svg(implode('', array_map(fn ($i) => "<g id=\"g{$i}\"/>", range(1, 24)))))['parts']);
     }
 
     /**
@@ -307,5 +307,45 @@ class SceneSvgTest extends TestCase
 
         $registry = (new WidgetRegistry(new Container(), new ConfigValidator()))->register(new Scene(['desktop']));
         $this->assertSame([], $registry->check('scene', $scene, null)[2]);
+    }
+
+    /**
+     * Test parse errors give the line, the column and a hint (ADR 25)
+     */
+    public function test_parse_errors_point_at_the_problem(): void
+    {
+        $this->rejects(self::svg("<g id=\"a\">\n<text>Tom & Jerry</text></g>"), 'line 2, column');
+        $this->rejects(self::svg('<g id="a"><text>Tom & Jerry</text></g>'), '&amp;');
+        $this->rejects(self::svg('<g id="a"><rect></g>'), 'not well formed at line 1');
+    }
+
+    /**
+     * Test data-lpb-origin in percent of the group's box (ADR 25)
+     */
+    public function test_origin_in_percent(): void
+    {
+        $layer = SceneSvg::import(self::svg('<g id="a" data-lpb-box="400 100 200 400" data-lpb-origin="50% 100%"><rect/></g>'))['layers'][0];
+        $this->assertSame(['x' => 50.0, 'y' => 100.0], $layer['origin']);
+
+        $this->rejects(self::svg('<g id="a" data-lpb-origin="50% 100"/>'), 'mixes units');
+    }
+
+    /**
+     * Test a full-size background rect suggests the scene's background color, and reduced ratios get a note (ADR 25)
+     */
+    public function test_background_color_and_aspect_note(): void
+    {
+        $import = SceneSvg::import(self::svg('<rect width="1600" height="900" fill="#fed"/><g id="a"><rect/></g>'));
+        $this->assertSame('#ffeedd', $import['background_color']);
+        $this->assertSame('#ffeedd', SceneSvg::scene($import, 7)['background_color']);
+        $this->assertSame(['aspect_note' => "16:9 is the same ratio as the drawing's 1600:900, written reduced."], SceneSvg::notes($import));
+        $this->assertSame([], SceneSvg::notes(SceneSvg::import(self::svg('<g id="a"/>', 'viewBox="0 0 16 9"'))));
+
+        $partial = SceneSvg::import(self::svg('<rect width="800" height="900" fill="#ffeedd"/><g id="a"><rect/></g>'));
+        $this->assertArrayNotHasKey('background_color', SceneSvg::scene($partial, 7));
+
+        $wide = SceneSvg::import(self::svg('<g id="a"><rect/></g>', 'viewBox="0 0 1600 1000"'));
+        $this->assertSame('8:5', $wide['aspect']);
+        $this->assertSame(['aspect_note' => "8:5 is the same ratio as the drawing's 1600:1000, written reduced."], SceneSvg::notes($wide));
     }
 }

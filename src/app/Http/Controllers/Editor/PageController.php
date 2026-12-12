@@ -18,6 +18,7 @@ use Andmarruda\Lpb\Packages\PagePackages;
 use Andmarruda\Lpb\Tree\TreePatch;
 use Andmarruda\Lpb\ValueObjects\SEO;
 use Andmarruda\Lpb\ValueObjects\Slug;
+use Andmarruda\Lpb\Validation\TreeWarnings;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -144,7 +145,8 @@ class PageController extends Controller
         // Shown with this save in an open live session (ADR 16)
         $live->narrate($page, $data['narration'] ?? null);
         try {
-            return new JsonResponse($this->trees->saveTree($page, $data['tree'], (int) $data['expected_version']));
+            $saved = $this->trees->saveTree($page, $data['tree'], (int) $data['expected_version']);
+            return new JsonResponse($saved + $this->warnings($data['tree']['blocks'] ?? []));
         } finally {
             $live->narrate($page, null);
         }
@@ -205,14 +207,27 @@ class PageController extends Controller
         if ($staged !== []) {
             $response['translations'] = $this->locales->commit($page, $staged);
         }
-        return new JsonResponse($response);
+        return new JsonResponse($response + $this->warnings($patch['blocks']));
     }
 
     public function publish(Request $request, string $page): JsonResponse
     {
         $this->authorizePublish();
         $revision = $this->publishing->publish($page, $this->actor($request));
-        return new JsonResponse($this->detail($page) + ['revision_id' => (string) $revision['id']]);
+        return new JsonResponse($this->detail($page) + ['revision_id' => (string) $revision['id']] + $this->warnings($this->trees->getWorkingTree($page)['blocks'] ?? []));
+    }
+
+    /**
+     * The element ids on the page's working tree, for link fields (ADR 28).
+     */
+    public function anchors(string $page): JsonResponse
+    {
+        $this->authorizeEdit();
+        $tree = $this->trees->getWorkingTree($page);
+        if ($tree === null) {
+            return $this->notFound('Page not found.');
+        }
+        return new JsonResponse(['data' => TreeWarnings::anchors($tree['blocks'])]);
     }
 
     public function unpublish(Request $request, string $page): JsonResponse
@@ -338,6 +353,18 @@ class PageController extends Controller
         $url = URL::temporarySignedRoute('lpb.preview', $expires, ['token' => $encrypter->encryptString($subject)]);
 
         return new JsonResponse(['url' => $url, 'expires_at' => $expires->toIso8601String()]);
+    }
+
+    /**
+     * Problems that do not stop a save (ADR 25, ADR 28); the key is left out
+     * when there are none.
+     *
+     * @return array{warnings?: array<int, array{path: string, message: string}>}
+     */
+    private function warnings(array $blocks): array
+    {
+        $warnings = TreeWarnings::make()->of($blocks);
+        return $warnings === [] ? [] : ['warnings' => $warnings];
     }
 
     private function summary(array $page): array

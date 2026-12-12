@@ -10,7 +10,7 @@ use Andmarruda\Lpb\Support\Ulid;
  * resulting tree is validated and saved by the caller like a full save.
  *
  *     ['op' => 'insert', 'parent' => blockId|null, 'after' => siblingId|null, 'node' => [...]]
- *     ['op' => 'update', 'id' => …, 'config' => [...], 'styles' => [...], 'type' => …]
+ *     ['op' => 'update', 'id' => …, 'config' => [...], 'styles' => [...], 'type' => …, 'anchor' => …]
  *     ['op' => 'set', 'id' => …, 'path' => '/layers/3/keyframes', 'value' => …]
  *     ['op' => 'unset', 'id' => …, 'path' => '/layers/3']
  *     ['op' => 'move', 'id' => …, 'parent' => blockId|null, 'after' => siblingId|null]
@@ -238,6 +238,17 @@ final class TreePatch
                 throw new InvalidValueException('Only a block may change its type.');
             }
             $this->nodes[$id]['type'] = $op['type'];
+        }
+        // A block's anchor (ADR 28); null removes it
+        if (array_key_exists('anchor', $op)) {
+            if ($this->kinds[$id] !== 'block') {
+                throw new InvalidValueException('Only a block has an anchor; use an anchor widget inside a block.');
+            }
+            if ($op['anchor'] === null || $op['anchor'] === '') {
+                unset($this->nodes[$id]['anchor']);
+            } else {
+                $this->nodes[$id]['anchor'] = $op['anchor'];
+            }
         }
     }
 

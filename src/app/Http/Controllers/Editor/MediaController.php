@@ -90,7 +90,9 @@ class MediaController extends Controller
         return [
             'media' => $media + ['url' => $this->storage->url($media), 'parts' => $this->storage->parts($media)],
             'scene' => $import['scene'],
-        ];
+            // ADR 24: the drawing shown as a scene, for a person or a headless browser
+            'preview_url' => $this->storage->scenePreviewUrl($media['id'], outline: true),
+        ] + array_intersect_key($import, ['aspect_note' => true]);
     }
 
     private function fileRules(): array

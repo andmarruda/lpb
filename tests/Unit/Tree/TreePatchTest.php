@@ -335,4 +335,20 @@ class TreePatchTest extends TestCase
         $this->assertStringContainsString('JSON pointer', $this->error([['op' => 'translate', 'locale' => 'en', 'id' => self::W1, 'path' => 'title', 'value' => 'x']])['message']);
         $this->assertStringContainsString('needs a value', $this->error([['op' => 'translate', 'locale' => 'en', 'id' => self::W1, 'path' => '/title']])['message']);
     }
+
+    /**
+     * Test update sets and removes a block's anchor, and refuses one on a widget (ADR 28)
+     */
+    public function test_anchor(): void
+    {
+        $blocks = $this->apply([['op' => 'update', 'id' => self::C, 'anchor' => 'prices']])['blocks'];
+        $this->assertSame('prices', $blocks[0]['children'][0]['anchor']);
+
+        $tree = $this->tree();
+        $tree[1]['anchor'] = 'old';
+        $this->assertArrayNotHasKey('anchor', TreePatch::apply($tree, [['op' => 'update', 'id' => self::B, 'anchor' => null]])['blocks'][1]);
+        $this->assertArrayNotHasKey('anchor', TreePatch::apply($tree, [['op' => 'update', 'id' => self::B, 'anchor' => '']])['blocks'][1]);
+
+        $this->assertStringContainsString('Only a block has an anchor', $this->error([['op' => 'update', 'id' => self::W1, 'anchor' => 'x']])['message']);
+    }
 }

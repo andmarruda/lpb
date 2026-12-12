@@ -166,7 +166,7 @@ class Discovery
      */
     public function markdown(array $payload): string
     {
-        return $this->markdown->render($payload);
+        return $this->markdown->render($payload, $this->url($payload));
     }
 
     /**
