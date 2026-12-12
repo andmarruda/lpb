@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1-beta.10] — 2026-12-12
+
+### Fixed
+- Share images get no responsive variants. Their variants changed the design
+  version, which asked for a new share image on the next publish, without
+  end. `MediaStorage::upload()` takes `variants: false` in its attributes,
+  and `lpb:media:variants` skips share images.
+
 ## [0.1.1-beta.9] — 2026-12-12
 
 Fixes and additions from AproveitaJá's builder report (ADRs 24–28).
