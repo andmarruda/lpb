@@ -2,6 +2,7 @@
 namespace Andmarruda\Lpb\Console;
 
 use Andmarruda\Lpb\Contracts\MediaRepositoryInterface;
+use Andmarruda\Lpb\Discovery\ShareImages;
 use Andmarruda\Lpb\Media\MediaStorage;
 use Illuminate\Console\Command;
 use Throwable;
@@ -28,7 +29,8 @@ class MediaVariantsCommand extends Command
 
         foreach (MediaStorage::VARIANT_TYPES as $type) {
             foreach ($media->getByMimeType($type) as $record) {
-                if ($ids !== [] && !in_array((string) $record['id'], $ids, true)) {
+                // Share images are never shown in a page
+                if (($ids !== [] && !in_array((string) $record['id'], $ids, true)) || ($record['collection'] ?? null) === ShareImages::COLLECTION) {
                     continue;
                 }
                 $meta = (array) ($record['meta'] ?? []);

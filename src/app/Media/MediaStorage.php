@@ -55,7 +55,8 @@ class MediaStorage
      * Store a file and create its media record.
      *
      * @param UploadedFile|File $file
-     * @param array $attributes Optional collection and meta (alt, title, ...)
+     * @param array $attributes Optional collection and meta (alt, title, ...); variants: false
+     *     for an image that is never shown in a page (a share image), so it gets no variants
      * @param string|null $disk A disk of media.disks; defaults to media.disk
      * @return array The media record
      * @throws InvalidValueException On a disallowed disk, type or size
@@ -84,7 +85,9 @@ class MediaStorage
                 $this->media->delete($media['id']);
                 throw $e;
             }
-            $this->queueVariants($media);
+            if (($attributes['variants'] ?? true) !== false) {
+                $this->queueVariants($media);
+            }
             return $media;
         }
 
@@ -95,7 +98,9 @@ class MediaStorage
             $this->files->disk($disk)->delete($path);
             throw $e;
         }
-        $this->queueVariants($media);
+        if (($attributes['variants'] ?? true) !== false) {
+            $this->queueVariants($media);
+        }
         return $media;
     }
 
@@ -451,12 +456,13 @@ class MediaStorage
     }
 
     /**
-     * Whether an image gets variants: a JPEG, PNG or WebP, with widths
-     * configured below its own and a generator that makes them.
+     * Whether an image gets variants: a JPEG, PNG or WebP that is not a share
+     * image, with widths configured below its own and a generator that makes them.
      */
     public function wantsVariants(array $media): bool
     {
         return in_array($media['mime_type'] ?? null, self::VARIANT_TYPES, true)
+            && ($media['collection'] ?? null) !== \Andmarruda\Lpb\Discovery\ShareImages::COLLECTION
             && $this->variantWidths((array) ($media['meta'] ?? [])) !== []
             && !$this->variantGenerator() instanceof NullVariantGenerator;
     }

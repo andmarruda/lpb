@@ -69,6 +69,9 @@ class ShareImages
             $slug = preg_replace('/[^a-z0-9-]+/', '-', strtolower((string) ($payload['page']['slug'] ?? 'page')));
             $record = $this->media->storeContents("share-{$slug}.{$extension}", $bytes, [
                 'collection' => self::COLLECTION,
+                // Never shown in a page; variants would also bump the design version and
+                // so ask for a new picture on the next publish, without end
+                'variants' => false,
                 'meta' => array_filter(['alt' => $alt, 'width' => $this->width, 'height' => $this->height]),
             ]);
         } catch (Throwable) {

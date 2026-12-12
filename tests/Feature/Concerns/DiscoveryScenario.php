@@ -261,10 +261,22 @@ trait DiscoveryScenario
             public function capture(string $url, int $width, int $height): ?string
             {
                 $this->calls++;
-                return base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+                // A 1200x630 PNG header (only the header is read)
+                return substr_replace(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), pack('NN', 1200, 630), 16, 8);
             }
         };
         $this->app->instance(ShareImageCapturerInterface::class, $capturer);
+        // Share images get no variants (ADR 27): they would bump the design version and ask for a new picture
+        $variants = new class implements \Andmarruda\Lpb\Contracts\ImageVariantGeneratorInterface {
+            public int $calls = 0;
+            public function generate(string $contents, string $mime, array $widths): array
+            {
+                $this->calls++;
+                return [];
+            }
+        };
+        $this->app->instance(\Andmarruda\Lpb\Contracts\ImageVariantGeneratorInterface::class, $variants);
+        $this->app->forgetInstance(\Andmarruda\Lpb\Media\MediaStorage::class);
         $this->app->forgetInstance(ShareImages::class);
         $this->app->forgetInstance(Discovery::class);
         $this->discoveryPage();
@@ -274,6 +286,7 @@ trait DiscoveryScenario
         $this->assertSame([1200, 630], [$image['width'], $image['height']]);
         Lpb::discovery()->shareImages()->generate($payload, url('/clinica'));
         $this->assertSame(1, $capturer->calls);
+        $this->assertSame(0, $variants->calls);
 
         $html = Lpb::view('clinica')->getContent();
         $this->assertStringContainsString('<meta property="og:image" content="' . $image['url'], $html);
